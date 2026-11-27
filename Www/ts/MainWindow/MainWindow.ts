@@ -520,27 +520,37 @@ export class MainWindow {
 
                 }
 
-                // base64
-                else if (text.indexOf("data:image/") === 0) {
+                // 圖片 data URL（base64 或百分比編碼）
+                else if (/^data:image\//i.test(text)) {
                     e.preventDefault();
 
-                    const base64 = text;
-                    const base64Index = base64.indexOf("base64,");
-                    if (base64Index !== -1) {
-                        // 在交給 C# 解碼落地前，由 base64 長度與結尾填充估算原始位元組數
-                        const encodedLength = base64.length - base64Index - 7;
-                        const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-                        const decodedSize = Math.floor(encodedLength * 3 / 4) - padding;
-                        if (decodedSize > maxImageFileSize) {
+                    // 每個位元組最多以三個字元（%XX）表示，先限制輸入以避免解碼過大的資料。
+                    const comma = text.indexOf(",");
+                    if (comma < 0) { return; }
+                    if (text.length - comma - 1 > maxImageFileSize * 3) {
+                        Toast.show(_i18n.t("msg.fileSizeExceededLimit"), 1000 * 3);
+                        return;
+                    }
+
+                    let base64: string;
+                    try {
+                        // 交由瀏覽器解析 data URL，再統一轉成後端接受的 base64 格式。
+                        const blob = await (await fetch(text)).blob();
+                        if (blob.size > maxImageFileSize) {
                             Toast.show(_i18n.t("msg.fileSizeExceededLimit"), 1000 * 3);
                             return;
                         }
+                        base64 = await Lib.readFileAsDataURL(blob);
+                    } catch (error) {
+                        console.error("無法解析圖片 data URL", error);
+                        return;
                     }
                     const extension = await Lib.getExtensionFromBase64(base64); // 取得副檔名
                     if (extension !== "") {
                         let path = await WV_File.Base64ToTempFile(base64, extension);
-                        console.log("base64 path:", path);
-                        await reloadImageAfterDownload(path); // 下載檔案後，判斷是否需要重新載入圖片
+                        if (path !== "false") {
+                            await reloadImageAfterDownload(path); // 下載檔案後，判斷是否需要重新載入圖片
+                        }
                     }
                 }
 

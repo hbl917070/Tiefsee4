@@ -771,7 +771,7 @@ export class Lib {
     }
 
     /** file 轉 base64 */
-    public static async readFileAsDataURL(file: File): Promise<string> {
+    public static async readFileAsDataURL(file: Blob): Promise<string> {
         return await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = (event) => {
@@ -785,11 +785,9 @@ export class Lib {
     }
     /** 從 base64 判斷副檔名 */
     public static async getExtensionFromBase64(base64: string) {
-        if (base64.length < 100) { return ""; }
-        const base64Header = base64.slice(0, 100);
-        const mimeMatch = base64Header.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9-.+]+).*,.*/);
-        if (!mimeMatch) { return ""; }
-        const mimeType = mimeMatch[1];
+        const mimeMatch = base64.match(/^data:([a-zA-Z0-9]+\/[a-zA-Z0-9.+-]+)(?=[;,])/i);
+        if (!mimeMatch || base64.indexOf(",") < 0) { return ""; }
+        const mimeType = mimeMatch[1].toLowerCase();
         switch (mimeType) {
             case "image/png":
                 return "png";
