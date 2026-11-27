@@ -16,6 +16,23 @@ public class ClipboardHelper {
     public static ClipboardContent GetClipboardContent(int maxTextLength = 5000) {
         try {
 
+            // 有些應用程式複製文字時也提供 HTML；辨識其中的完整文字路徑，
+            // 但保留真正的圖片及檔案拖放資料原有的優先順序。
+            if (Clipboard.ContainsText(TextDataFormat.Html)
+                && !Clipboard.ContainsImage()
+                && !Clipboard.ContainsFileDropList()
+                && Clipboard.ContainsText()) {
+                string path = Clipboard.GetText().Trim().Trim('"');
+                if (path.Length <= maxTextLength && Path.IsPathFullyQualified(path)) {
+                    if (File.Exists(path)) {
+                        return new ClipboardContent { Type = "file", Data = Path.GetFullPath(path) };
+                    }
+                    if (Directory.Exists(path)) {
+                        return new ClipboardContent { Type = "dir", Data = Path.GetFullPath(path) };
+                    }
+                }
+            }
+
             // html
             if (Clipboard.ContainsText(TextDataFormat.Html)) {
                 string html = Clipboard.GetText(TextDataFormat.Html);
@@ -56,8 +73,7 @@ public class ClipboardHelper {
                 string oldText = Clipboard.GetText();
                 string text = oldText.Trim();
 
-                // 如果首位是「"」，則將其去除
-                bool isQuotes = text.StartsWith("\"") && text.EndsWith("\"");
+                // 去除路徑或網址外的引號
                 text = text.Trim('"');
 
                 if (text.Length > maxTextLength) {
