@@ -10,9 +10,11 @@ import { setImageErrorFallback } from "./ImageFallback";
 export class MainFileList {
 
     public init;
+    public invalidate;
     public select;
     public updateLocation;
     public setStartLocation;
+    public setStartLocationWhenVisible;
     public setHide;
     public setEnabled;
     public setShowNo;
@@ -23,9 +25,11 @@ export class MainFileList {
     constructor(M: MainWindow) {
 
         this.init = init;
+        this.invalidate = invalidate;
         this.select = select;
         this.updateLocation = updateLocation;
         this.setStartLocation = setStartLocation;
+        this.setStartLocationWhenVisible = setStartLocationWhenVisible;
         this.setHide = setHide;
         this.setEnabled = setEnabled
         this.setShowNo = setShowNo
@@ -38,6 +42,8 @@ export class MainFileList {
         const _domDragbarMainFileList = document.getElementById("dragbar-mainFileList") as HTMLElement; // 拖曳條
 
         var _isHide = false; // 暫時隱藏
+        let _hiddenScrollTop = 0;
+        let _centerWhenVisible = false;
         var _isEnabled = true; // 啟用 檔案預覽視窗
         var _isShowNo = true; // 顯示編號
         var _isShowName = true; // 顯示檔名
@@ -126,6 +132,10 @@ export class MainFileList {
                 val = true;
             }
 
+            const wasHidden = _isHide;
+            if (val && !wasHidden) {
+                _hiddenScrollTop = _domFileList.scrollTop;
+            }
             _isHide = val;
             if (val) {
                 _domFileList.setAttribute("hide", "true");
@@ -133,6 +143,16 @@ export class MainFileList {
             } else {
                 _domFileList.setAttribute("hide", "");
                 _dragbar.setEnabled(M.config.settings.layout.fileListEnabled);
+                if (wasHidden && _isEnabled) {
+                    // 隱藏期間清單可能已變更；先重算總高度，再恢復捲動位置。
+                    updateItem();
+                    if (_centerWhenVisible) {
+                        _centerWhenVisible = false;
+                        setStartLocation();
+                    } else {
+                        _domFileList.scrollTop = _hiddenScrollTop;
+                    }
+                }
             }
         }
 
@@ -217,6 +237,8 @@ export class MainFileList {
                 _domFileListData.innerHTML = ""; // 移除之前的所有物件
                 return;
             }
+            // 隱藏時量到的項目高度與視窗高度為 0，不能用來更新虛擬列表或捲動範圍。
+            if (_isHide || _domFileList.clientWidth === 0 || _domFileList.clientHeight === 0) { return; }
 
             let noDelay = _tempStart === -999; // true=首次執行，載入圖片不需要延遲
 
@@ -352,6 +374,19 @@ export class MainFileList {
             _tempStart = -999;
             _tempLoaded = [];
             _tempItemHeight = -1;
+            if (_isHide && _isEnabled) {
+                // 清單已變更，舊清單的捲動位置不再適用。
+                _hiddenScrollTop = 0;
+                _centerWhenVisible = true;
+            }
+            updateItem();
+        }
+
+        /** 清單內容變更但保留捲動位置；隱藏時延至顯示後重建。 */
+        function invalidate() {
+            _tempStart = -1;
+            _tempLoaded = [];
+            _tempItemHeight = -1;
             updateItem();
         }
 
@@ -385,12 +420,22 @@ export class MainFileList {
             _domFileList.scrollTop = id * _itemHeight - f;
         }
 
+        function setStartLocationWhenVisible() {
+            if (!_isEnabled) { return; }
+            if (_isHide || _domFileList.clientHeight === 0) {
+                _centerWhenVisible = true;
+                return;
+            }
+            _centerWhenVisible = false;
+            setStartLocation();
+        }
+
         /**
          * 檔案預覽視窗 自動捲動到選中項目的地方
          */
         function updateLocation() {
 
-            if (_isEnabled === false) { return; }
+            if (_isEnabled === false || _isHide || M.fileLoad.getIsBulkView() || _domFileList.clientHeight === 0) { return; }
 
             const id = M.fileLoad.getFlagFile(); // 取得id
 

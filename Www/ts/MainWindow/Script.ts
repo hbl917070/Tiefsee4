@@ -2034,13 +2034,18 @@ export class ScriptBulkView {
     /** 結束 大量瀏覽模式 */
     public async close(flag?: number) {
         if (this.M.fileLoad.getIsBulkView() === false) { return; }
+        const previousPath = this.M.fileLoad.getFilePath();
         this.M.bulkView.saveCurrentState();
         this.M.fileLoad.enableBulkView(false);
         await this.M.fileLoad.showFile(flag);
 
-        // 剛關閉大量瀏覽模式時，檔案預覽面板尚未顯示無法進行初始化，所以等待一段時間後才執行捲動
-        await Lib.sleep(10);
-        this.M.mainFileList.setStartLocation(); // 檔案預覽視窗 捲動到選中項目的中間
+        // 只有選擇其他圖片時才重新置中；返回原圖片保留使用者的捲動位置。
+        if (flag !== undefined && this.M.fileLoad.getFilePath() !== previousPath) {
+            await Lib.sleep(10);
+            if (!this.M.fileLoad.getIsBulkView()) {
+                this.M.mainFileList.setStartLocationWhenVisible();
+            }
+        }
     }
 
     /** 下一頁 */

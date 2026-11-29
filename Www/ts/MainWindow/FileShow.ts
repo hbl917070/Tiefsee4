@@ -115,14 +115,52 @@ export class FileShow {
             return new Date(timeUtc).format("yyyy-MM-dd<br>hh:mm:ss");
         }
 
-        /**
-         * 
-         * @param groupType 
-         * @returns 
-         */
-        function setShowType(groupType: string) {
+        /** 目前的頁面轉場；新切換會立即取消舊動畫。 */
+        let activePageTransition: ViewTransition | undefined;
 
-            viewLoadRevision++;
+        /** 切換顯示類型，回傳本次載入版本；若被新請求取代則回傳 null。 */
+        async function setShowType(groupType: string): Promise<number | null> {
+            // 在等待轉場前就使舊載入失效；版本屬於本次請求，不能在 await 後重新讀取。
+            const request = ++viewLoadRevision;
+            activePageTransition?.skipTransition();
+            const shouldAnimate = groupType !== _groupType &&
+                (groupType === GroupType.bulkView || _groupType === GroupType.bulkView) &&
+                groupType !== GroupType.none && groupType !== GroupType.welcome &&
+                !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+                typeof document.startViewTransition === "function";
+            if (!shouldAnimate) {
+                applyShowType(groupType);
+                return request;
+            }
+
+            document.documentElement.dataset.bulkTransition = groupType === GroupType.bulkView ? "forward" : "back";
+            let transition: ViewTransition;
+            try {
+                transition = document.startViewTransition(() => {
+                    if (request === viewLoadRevision) { applyShowType(groupType); }
+                });
+            } catch (error) {
+                // 無法啟動轉場時仍立即切換，不影響載入。
+                delete document.documentElement.dataset.bulkTransition;
+                console.warn("無法啟動大量瀏覽轉場", error);
+                if (request !== viewLoadRevision) return null;
+                applyShowType(groupType);
+                return request;
+            }
+            activePageTransition = transition;
+            transition.finished.catch(() => {}).finally(() => {
+                if (activePageTransition === transition) {
+                    activePageTransition = undefined;
+                    delete document.documentElement.dataset.bulkTransition;
+                }
+            });
+            // 更新回呼的錯誤交給呼叫端處理，避免在部分切換後再次套用狀態。
+            await transition.updateCallbackDone;
+            return request === viewLoadRevision ? request : null;
+        }
+
+        function applyShowType(groupType: string) {
+
             const previousGroupType = _groupType;
             _groupType = groupType;
 
@@ -320,8 +358,8 @@ export class FileShow {
             _videoToolbar.setVisible(false);
             _motionPhotoFileInfo = fileInfo2?.IsMotionPhoto === true ? fileInfo2 : null;
             updateMotionPhotoToggle(fileInfo2, false);
-            setShowType(GroupType.img); // 改變顯示類型
-            const requestRevision = viewLoadRevision;
+            const requestRevision = await setShowType(GroupType.img);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
             let imgurl = fileInfo2.Path; // 圖片網址
 
             _tiefseeview.setLoading(true, 200);
@@ -337,7 +375,9 @@ export class FileShow {
 
             // 如果圖片載入失敗，就接著判斷是否為文字檔
             if (isFail) {
-                if (await WebAPI.isBinary(fileInfo2) === false) {
+                const isBinary = await WebAPI.isBinary(fileInfo2);
+                if (requestRevision !== viewLoadRevision) return;
+                if (isBinary === false) {
                     await openTxt(fileInfo2);
                     return;
                 }
@@ -346,6 +386,7 @@ export class FileShow {
             if (isAnimation) { // 判斷是否為動圖
 
                 imgurl = await WebAPI.Img.getUrl("web", fileInfo2); // 取得圖片網址並且預載入
+                if (requestRevision !== viewLoadRevision) return;
                 await _tiefseeview.loadImg(imgurl); // 使用<img>渲染
 
             } else {
@@ -428,14 +469,13 @@ export class FileShow {
             isCurrent?: () => boolean,
         ) {
             _isLoaded = false;
-            setShowType(GroupType.img);
+            const requestRevision = await setShowType(GroupType.img);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
             _tiefseeview.setLoading(true, 200);
             await _tiefseeview.loadImg(iconUrl);
-            if (isCurrent !== undefined && isCurrent() === false) {
-                _isLoaded = true;
-                return;
-            }
-            await initTiefseeview(fileInfo2);
+            if (requestRevision !== viewLoadRevision || (isCurrent !== undefined && isCurrent() === false)) return;
+            await initTiefseeview(fileInfo2, () => requestRevision === viewLoadRevision && (isCurrent === undefined || isCurrent()));
+            if (requestRevision !== viewLoadRevision || (isCurrent !== undefined && isCurrent() === false)) return;
             _isLoaded = true;
         }
 
@@ -448,8 +488,8 @@ export class FileShow {
          */
         async function openErrorImage(displayFileInfo2?: FileInfo2) {
             _isLoaded = false;
-            setShowType(GroupType.img);
-            const requestRevision = viewLoadRevision;
+            const requestRevision = await setShowType(GroupType.img);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
             _tiefseeview.setLoading(true, 200);
             await _tiefseeview.showError(() => requestRevision === viewLoadRevision);
             if (requestRevision !== viewLoadRevision) return;
@@ -461,8 +501,8 @@ export class FileShow {
         /** 播放期間解碼失敗時只替換畫面，保留已更新的檔案與尺寸資訊。 */
         async function openVideoPlaybackError(duration: number) {
             _isLoaded = false;
-            setShowType(GroupType.img);
-            const requestRevision = viewLoadRevision;
+            const requestRevision = await setShowType(GroupType.img);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
             _tiefseeview.setLoading(true, 200);
             await _tiefseeview.showError(() => requestRevision === viewLoadRevision);
             if (requestRevision !== viewLoadRevision) return;
@@ -484,8 +524,8 @@ export class FileShow {
             _motionPhotoFileInfo = fileInfo2?.IsMotionPhoto === true ? fileInfo2 : null;
             updateMotionPhotoToggle(fileInfo2, true);
             const path = fileInfo2.Path;
-            setShowType(GroupType.video); // 改變顯示類型
-            const requestRevision = viewLoadRevision;
+            const requestRevision = await setShowType(GroupType.video);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
 
             let imgurl: string; // 圖片網址
             if (M.fileLoad.getGroupType() === GroupType.unknown) { // 如果是未知的類型
@@ -590,12 +630,14 @@ export class FileShow {
             const configType = configItem.type;
 
             if (configType == "pdf") {
-                setShowType(GroupType.pdf); // 改變顯示類型
+                const requestRevision = await setShowType(GroupType.pdf);
+                if (requestRevision === null || requestRevision !== viewLoadRevision) return;
                 _iframes.pdfview.loadFile(fileInfo2);
             }
 
             if (configType == "PDFTronWebviewer") {
-                setShowType(GroupType.office); // 改變顯示類型
+                const requestRevision = await setShowType(GroupType.office);
+                if (requestRevision === null || requestRevision !== viewLoadRevision) return;
                 _iframes.setTheme();
                 await _iframes.pdfTronWebviewer.loadFile(path);
             }
@@ -621,7 +663,8 @@ export class FileShow {
 
             if (configType === "md") {
 
-                setShowType(GroupType.md); // 改變顯示類型
+                const requestRevision = await setShowType(GroupType.md);
+                if (requestRevision === null || requestRevision !== viewLoadRevision) return;
                 _iframes.setTheme();
                 let dir = Lib.getDirectoryName(path) as string;
                 await _iframes.cherryMarkdown.setReadonly(M.getIsQuickLook());
@@ -629,7 +672,8 @@ export class FileShow {
 
             } else if (baseWindow.appInfo.plugin.MonacoEditor) {
 
-                setShowType(GroupType.monacoEditor); // 改變顯示類型
+                const requestRevision = await setShowType(GroupType.monacoEditor);
+                if (requestRevision === null || requestRevision !== viewLoadRevision) return;
                 _iframes.setTheme();
                 if (configType == "auto") {
                     await _iframes.monacoEditor.loadFile(txt, path);
@@ -640,7 +684,8 @@ export class FileShow {
 
             } else {
 
-                setShowType(GroupType.txt); // 改變顯示類型
+                const requestRevision = await setShowType(GroupType.txt);
+                if (requestRevision === null || requestRevision !== viewLoadRevision) return;
                 _iframes.setTheme();
                 _iframes.textView.setReadonly(M.getIsQuickLook());
                 _iframes.textView.loadText(txt);
@@ -656,7 +701,8 @@ export class FileShow {
             baseWindow.setTitle("Tiefsee 4");
             M.fileLoad.setGroupType(GroupType.welcome);
             M.fileLoad.stopFileWatcher();
-            setShowType(GroupType.welcome); // 改變顯示類型
+            const requestRevision = await setShowType(GroupType.welcome);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
         }
 
         /**
@@ -665,7 +711,7 @@ export class FileShow {
         function openNone() {
             baseWindow.setTitle("Tiefsee 4");
             M.fileLoad.setGroupType(GroupType.none);
-            setShowType(GroupType.none); // 改變顯示類型
+            void setShowType(GroupType.none); // 改變顯示類型
             // CSS 隱藏影片不會停止播放；清空來源以暫停並釋放影片資源。
             _tiefseeview.clearSource();
             M.fileLoad.stopFileWatcher();
@@ -682,7 +728,8 @@ export class FileShow {
          */
         async function openBulkView() {
 
-            setShowType(GroupType.bulkView); // 改變顯示類型
+            const requestRevision = await setShowType(GroupType.bulkView);
+            if (requestRevision === null || requestRevision !== viewLoadRevision) return;
 
             // archive mode 顯示目前預覽 entry 的日期；一般模式顯示目前資料夾日期。
             let timeUtc = 0;
@@ -693,6 +740,7 @@ export class FileShow {
                 let fileInfo2 = await WebAPI.getFileInfo2(dir);
                 timeUtc = fileInfo2.LastWriteTimeUtc;
             }
+            if (requestRevision !== viewLoadRevision || !M.fileLoad.getIsBulkView()) return;
             let dom_writeTime = getToolbarItemDom(GroupType.bulkView, toolbarInfoKeys.infoWriteTime);
             if (dom_writeTime != null) {
                 let time = formatLastWriteTime(timeUtc);

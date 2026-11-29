@@ -2484,6 +2484,8 @@ export class FileLoad {
 
                 }
 
+                // 大量瀏覽共用同一份清單；隱藏的檔案預覽也須於顯示時重建。
+                M.mainFileList.invalidate();
                 await M.bulkView.updateFileWatcher(data);
 
             });
