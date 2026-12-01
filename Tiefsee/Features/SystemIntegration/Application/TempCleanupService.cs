@@ -48,7 +48,10 @@ public sealed class TempCleanupService {
     private void DeleteTempDirectory(string path, int max) {
         if (Directory.Exists(path) == false) { return; }
 
-        FileSystemInfo[] ar = new DirectoryInfo(path).GetFileSystemInfos();
+        if (string.Equals(path, Program.runtimeContext.TempDirImgProcessed, StringComparison.OrdinalIgnoreCase)) {
+            DeleteStaleJxrWorkDirectories(path);
+        }
+        FileInfo[] ar = new DirectoryInfo(path).GetFiles();
         if (ar.Length <= max) { return; }
 
         var sortedFiles = ar.OrderBy(f => f.LastAccessTime).ToList();
@@ -57,6 +60,22 @@ public sealed class TempCleanupService {
                 File.Delete(sortedFiles[i].FullName);
             }
             catch { }
+        }
+    }
+
+    /// <summary>回收程序異常結束留下的工作目錄；仍在使用的目錄由鎖檔保護。</summary>
+    private static void DeleteStaleJxrWorkDirectories(string root) {
+        foreach (string directory in Directory.EnumerateDirectories(root, "jxr-work-*")) {
+            try {
+                if (Directory.GetCreationTimeUtc(directory) > DateTime.UtcNow.AddDays(-1)) continue;
+                string lockPath = Path.Combine(directory, "active.lock");
+                if (File.Exists(lockPath)) {
+                    using (new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+                }
+                Directory.Delete(directory, true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 

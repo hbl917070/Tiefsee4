@@ -33,6 +33,9 @@ public sealed class ImageProcessingService {
     private static readonly SemaphoreSlim ShellThumbnailLimiter = new(
         ShellThumbnailMaxConcurrency,
         ShellThumbnailMaxConcurrency);
+    private static readonly SemaphoreSlim JxrConversionLimiter = new(3, 3);
+    private static readonly TimeSpan JxrConversionTimeout = TimeSpan.FromMinutes(5);
+    private static readonly ConcurrentDictionary<string, Lazy<string>> JxrConversions = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly string _tempDirImgProcessed;
     private readonly string _tempDirImgZoom;
@@ -467,7 +470,7 @@ public sealed class ImageProcessingService {
     }
 
     /// <summary>
-    /// Jxr 轉檔後取得檔案路徑
+    /// JXR 轉檔後取得檔案路徑；同一程序的相同轉檔請求共用工作。
     /// </summary>
     public string Jxr_PathToPath(string path) {
 
@@ -475,32 +478,63 @@ public sealed class ImageProcessingService {
             throw new Exception("hdrfix.exe 不存在");
         }
 
-        string hashName = FileTypeHelper.FileToHash(path) + "_hdrfix.png"; // 暫存檔案名稱
+        // v2 不沿用舊版直接寫入的快取，避免把以前留下的半成品當成有效檔案。
+        string hashName = FileTypeHelper.FileToHash(path) + "_hdrfix_v2.png";
         string outputPath = Path.Combine(_tempDirImgProcessed, hashName); // 暫存檔案的路徑
-
-        if (File.Exists(outputPath)) {
-            return outputPath;
+        Lazy<string> conversion = JxrConversions.GetOrAdd(Path.GetFullPath(outputPath), _ => new Lazy<string>(
+            () => ConvertJxrToCache(path, outputPath), LazyThreadSafetyMode.ExecutionAndPublication));
+        try {
+            string result = conversion.Value;
+            File.SetLastAccessTimeUtc(result, DateTime.UtcNow);
+            return result;
         }
+        finally {
+            ((ICollection<KeyValuePair<string, Lazy<string>>>)JxrConversions)
+                .Remove(new KeyValuePair<string, Lazy<string>>(Path.GetFullPath(outputPath), conversion));
+        }
+    }
 
-        if (Directory.Exists(_tempDirImgProcessed) == false) {
+    private string ConvertJxrToCache(string path, string outputPath) {
+        if (File.Exists(outputPath)) return outputPath;
+        if (!JxrConversionLimiter.Wait(JxrConversionTimeout)) throw new TimeoutException("等待 JXR 轉檔工作逾時");
+        try {
+            if (File.Exists(outputPath)) return outputPath;
             Directory.CreateDirectory(_tempDirImgProcessed);
+            // 清理服務只刪除頂層檔案；獨立目錄可避免刪除轉檔中的輸出。
+            string workDir = Path.Combine(_tempDirImgProcessed, "jxr-work-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(workDir);
+            string temporaryPath = Path.Combine(workDir, "output.png");
+            try {
+                // 清理程序只有在能獨佔開啟此檔時才能移除過期工作目錄。
+                using var lease = new FileStream(Path.Combine(workDir, "active.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                using var process = new Process();
+                process.StartInfo.UseShellExecute = false;
+                process.StartInfo.CreateNoWindow = true;
+                process.StartInfo.FileName = PluginRegistry.pathHdrfix;
+                process.StartInfo.ArgumentList.Add(path);
+                process.StartInfo.ArgumentList.Add(temporaryPath);
+                process.Start();
+                if (!process.WaitForExit((int)JxrConversionTimeout.TotalMilliseconds)) {
+                    try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                    process.WaitForExit();
+                    throw new TimeoutException("JXR 轉檔逾時");
+                }
+                if (process.ExitCode != 0 || !File.Exists(temporaryPath)) throw new IOException("JXR 轉檔失敗");
+                // 強制解碼完整圖片，避免將損壞或截斷的 PNG 發布為快取。
+                using (var image = NetVips.Image.NewFromFile(temporaryPath, access: NetVips.Enums.Access.Sequential)) {
+                    if (image.Width <= 0 || image.Height <= 0) throw new IOException("JXR 轉檔結果無效");
+                    _ = image.Avg();
+                }
+                // 不同程序可能同時完成；保留先發布的完整快取。
+                try { File.Move(temporaryPath, outputPath, false); }
+                catch (IOException) when (File.Exists(outputPath)) { }
+                return outputPath;
+            }
+            finally {
+                try { Directory.Delete(workDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
-
-        string arg = $"\"{path}\" \"{outputPath}\"";
-
-        using (var p = new Process()) {
-            p.StartInfo.UseShellExecute = false;
-            p.StartInfo.CreateNoWindow = true;
-            p.StartInfo.RedirectStandardOutput = true;
-            p.StartInfo.FileName = PluginRegistry.pathHdrfix;
-            p.StartInfo.Arguments = arg;
-            p.Start();
-
-            p.StandardOutput.ReadToEnd();
-            p.WaitForExit(30 * 1000);
-        }
-
-        return outputPath;
+        finally { JxrConversionLimiter.Release(); }
     }
 
     #region Nconvert
@@ -1227,6 +1261,10 @@ public sealed class ImageProcessingService {
     }
 
     private string GetVipsInputPath(string path, string vipsType) {
+        // 初始化大圖預覽時 path 也可能已是轉檔後的 PNG，不可再送入 hdrfix。
+        if (vipsType == "hdrfix" && !path.EndsWith("_hdrfix_v2.png", StringComparison.OrdinalIgnoreCase)) {
+            return Jxr_PathToPath(path);
+        }
         // 超過 JPEG 尺寸上限的 TIFF 直接從來源讀取，縮圖與 tile 分別輸出成瀏覽器支援的格式。
         if (vipsType == "tif") {
             using VipsImageLease imageLease = AcquireNetVips(path, "tif");
