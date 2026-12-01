@@ -101,6 +101,7 @@ export class BulkView {
         let _currentImageScrollAnimationFrame = 0;
         /** 垂直瀑布流在 updateSize() 完成後呼叫的位置修正函數 */
         let _currentImageScrollCorrection: (() => void) | undefined;
+        let _initialScrollCorrection: (() => void) | undefined;
         /** 使用者捲動後，版面重排時用於維持視口位置的圖片及其頂端偏移 */
         let _viewportAnchor: { path: string, top: number } | undefined;
         /** 延後到捲動停止才掃描可見項目的計時器 */
@@ -638,24 +639,18 @@ export class BulkView {
 
                         let images: number[][] = []; // 圖片大小 [寬度, 高度]
 
-                        let isRun = true;
                         for (let j = i * columns; j < i * columns + columns; j++) {
                             if (j >= arItme.length) {
                                 isEnd = true;
                                 break;
                             }
                             const item = arItme[j] as HTMLElement;
-                            if (item.getAttribute("data-width") === null) {
-                                isRun = false;
-                                break;
-                            } else {
-                                images.push([
-                                    Number.parseInt(item.getAttribute("data-width") ?? "1"),
-                                    Number.parseInt(item.getAttribute("data-height") ?? "1"),
-                                ])
-                            }
+                            images.push([
+                                Number.parseInt(item.getAttribute("data-width") ?? "1"),
+                                Number.parseInt(item.getAttribute("data-height") ?? "1"),
+                            ]);
                         }
-                        if (isRun === false || images.length === 0) {
+                        if (images.length === 0) {
                             break;
                         }
 
@@ -688,6 +683,9 @@ export class BulkView {
                     _domBulkViewContent.style.height = ""; //復原總高度
                 }
 
+                const initialScrollCorrection = _initialScrollCorrection;
+                _initialScrollCorrection = undefined;
+                initialScrollCorrection?.();
                 if (getWaterfall() === "vertical" && columns >= 3) {
                     _currentImageScrollCorrection?.();
                 }
@@ -882,6 +880,7 @@ export class BulkView {
             stopRowScrollAnimation();
             const scrollPositionRequestVersion = ++_scrollPositionRequestVersion;
             stopCurrentImageScrollObserver();
+            _initialScrollCorrection = undefined;
             if (page === undefined) { page = _pageNow; }
             if (page !== undefined) { _pageNow = page; }
             _pageNow = page;
@@ -904,6 +903,20 @@ export class BulkView {
 
                 let temp = _pageNow + getDirPath();
                 let start = ((_pageNow - 1) * _imgMaxCount);
+                const placeholders = new Map<string, HTMLElement>();
+                for (const path of _arFile.slice(start, _pageNow * _imgMaxCount)) {
+                    const placeholder = createPlaceholder(path);
+                    placeholders.set(path, placeholder);
+                    _domBulkViewContent.appendChild(placeholder);
+                }
+                if (currentFilePath) {
+                    _initialScrollCorrection = () => {
+                        if (scrollPositionRequestVersion === _scrollPositionRequestVersion && !_hasUserScrolled) {
+                            keepCurrentImageVisible(currentFilePath, targetTop);
+                        }
+                    };
+                }
+                updateSize();
                 while (true) { //每次都撈10筆
                     if (start >= _pageNow * _imgMaxCount) { break; }
                     let n = 10;
@@ -919,14 +932,21 @@ export class BulkView {
                         const archiveItems: ArchiveEntryItem[] = M.fileLoad.getArchiveEntryItems();
 
                         for (const logicalPath of newArr) {
+                            if (logicalPath === _svgIndentation) {
+                                const indentationInfo: FileInfo2 = {
+                                    Type: "file", Path: logicalPath, FullPath: logicalPath, Lenght: 0,
+                                    CreationTimeUtc: 0, LastWriteTimeUtc: 0, HexValue: "",
+                                };
+                                newItem(indentationInfo, { ...indentationInfo, Path: "./img/indentation.svg" }, false, true, undefined, placeholders.get(logicalPath));
+                                continue;
+                            }
                             const archiveItem = archiveItems.find(item => getArchiveLogicalPath(item) === logicalPath);
                             if (archiveItem === undefined) { continue; }
                             if (archiveItem.isHighRisk) {
                                 // 已由 metadata 判定不需 materialize；直接使用通用 icon，
                                 // 不呼叫 entry-path，也不製造 highRiskEntryBlocked 例外。
                                 const blockedInfo = await createArchiveFallbackItemInfo(archiveItem);
-                                const domItem = newItem(blockedInfo.displayFileInfo, blockedInfo.imageFileInfo, true, true);
-                                _domBulkViewContent.appendChild(domItem);
+                                newItem(blockedInfo.displayFileInfo, blockedInfo.imageFileInfo, true, true, undefined, placeholders.get(logicalPath));
                                 continue;
                             }
                             try {
@@ -934,11 +954,7 @@ export class BulkView {
                                 if (temp !== _pageNow + getDirPath()) {
                                     return;
                                 }
-                                const domItem = newItem(fileInfo2, fileInfo2, true, false, archiveItem.ref);
-                                _domBulkViewContent.appendChild(domItem);
-                                if (fileInfo2.FullPath === currentFilePath || fileInfo2.Path === currentFilePath) {
-                                    keepCurrentImageVisible(currentFilePath, targetTop);
-                                }
+                                newItem(fileInfo2, fileInfo2, true, false, archiveItem.ref, placeholders.get(logicalPath));
                             }
                             catch (error) {
                                 // entry-path 失敗不應中斷同一頁其他 entry；一般失敗項目使用錯誤圖片。
@@ -951,8 +967,7 @@ export class BulkView {
                                     return;
                                 }
                                 const errorInfo = await createArchiveFallbackItemInfo(archiveItem);
-                                const domItem = newItem(errorInfo.displayFileInfo, errorInfo.imageFileInfo, false, false);
-                                _domBulkViewContent.appendChild(domItem);
+                                newItem(errorInfo.displayFileInfo, errorInfo.imageFileInfo, false, false, undefined, placeholders.get(logicalPath));
                             }
                         }
                         start += n;
@@ -964,10 +979,23 @@ export class BulkView {
                         retAr = await WebAPI.getFileInfo2List(newArr);
                     }
                     catch (error) {
-                        // 批次檔案資訊失敗時停止這次頁面載入，不建立部分結果，並提示使用者。
-                        // 原始檔案列表仍保留在 _arFile，不因單一檔案失敗而靜默移除檔案。
                         console.error("[BulkView] 檔案資訊讀取失敗。", error);
+                        if (temp !== _pageNow + getDirPath()) return;
                         Toast.show(M.i18n.t("msg.fileReadFailed", { message: getExceptionMessage(error) }), 1000 * 3);
+                        for (const placeholder of placeholders.values()) {
+                            if (placeholder.dataset.ready !== "true" && placeholder.isConnected) {
+                                const center = placeholder.querySelector<HTMLElement>(".bulkView-center");
+                                const img = placeholder.querySelector<HTMLImageElement>(".bulkView-img");
+                                placeholder.dataset.failed = "true";
+                                placeholder.title = M.i18n.t("menu.reload");
+                                placeholder.querySelector(".bulkView-header2")?.remove();
+                                center?.classList.remove("bulkView-loading");
+                                if (img) img.src = "./img/error.svg";
+                                center?.appendChild(Lib.newDom(`<div class="bulkView-reload">${SvgList["arrow_sync_20_regular.svg"]}</div>`));
+                            }
+                        }
+                        _domBulkViewContent.style.minHeight = "";
+                        updateSize();
                         return;
                     }
                     if (temp !== _pageNow + getDirPath()) { //已經載入其他資料夾，或是切換到其他頁
@@ -975,11 +1003,7 @@ export class BulkView {
                     }
                     for (let j = 0; j < retAr.length; j++) {
                         const item = retAr[j];
-                        let domItem = newItem(item);
-                        _domBulkViewContent.appendChild(domItem);
-                        if (item.Path === currentFilePath || item.FullPath === currentFilePath) {
-                            keepCurrentImageVisible(currentFilePath, targetTop);
-                        }
+                        newItem(item, item, true, false, undefined, placeholders.get(item.FullPath || item.Path));
                     }
 
                     start += n;
@@ -1256,8 +1280,9 @@ export class BulkView {
 
                 const domNumber = domItem.querySelector(".bulkView-number");
                 if (domNumber !== null) {
-                    domNumber.innerHTML = n.toString();
-                } else {
+                    domNumber.textContent = n.toString();
+                }
+                if (domItem.getAttribute("data-initialized") !== "true") {
                     domItem.setAttribute("data-number", n.toString());
                 }
             }
@@ -1591,12 +1616,58 @@ export class BulkView {
         /**
          * 
          */
+        function createPlaceholder(path: string): HTMLElement {
+            const div = Lib.newDom(`<div class="bulkView-item" role="button">
+                <div class="bulkView-header">
+                    <div class="bulkView-number"></div>
+                    <div class="bulkView-fileName"></div>
+                </div>
+                <div class="bulkView-header2" aria-hidden="true">
+                    <div class="bulkView-tag bulkView-imageSize bulkView-tag-loading">&nbsp;</div>
+                    <div class="bulkView-tag bulkView-fileSize bulkView-tag-loading">&nbsp;</div>
+                    <div class="bulkView-tag bulkView-lastWriteDate bulkView-tag-loading">&nbsp;</div>
+                    <div class="bulkView-tag bulkView-lastWriteTime bulkView-tag-loading">&nbsp;</div>
+                </div>
+                <div class="bulkView-center bulkView-loading"><img class="bulkView-img" src="./img/transparent.svg"></div>
+            </div>`);
+            const number = _arFile.indexOf(path) + 1
+                - (getIndentation() === "on" && getColumns() === 2 ? 1 : 0);
+            const fileName = Lib.getFileName(path);
+            div.querySelector(".bulkView-number")!.textContent = number.toString();
+            div.querySelector(".bulkView-fileName")!.textContent = fileName;
+            if (path === _svgIndentation) {
+                div.classList.add("bulkView-indentation");
+                div.setAttribute("aria-hidden", "true");
+                div.removeAttribute("role");
+            } else {
+                div.setAttribute("data-path", path);
+                div.setAttribute("aria-label", `${number} ${fileName}`);
+            }
+            div.style.width = `${100 / getColumns()}%`;
+            div.addEventListener("click", async () => {
+                if (div.dataset.ready === "true" || !div.hasAttribute("data-path")) return;
+                if (div.dataset.failed === "true") {
+                    showPage(_pageNow, undefined, 0, _domBulkView.scrollTop);
+                    return;
+                }
+                const index = _arFile.indexOf(path) - (_arFile[0] === _svgIndentation ? 1 : 0);
+                if (index < 0) return;
+                _pendingCurrentFilePath = path;
+                M.fileLoad.setIsBulkViewSub(true);
+                await M.script.bulkView.close(index);
+                M.toolbarBack.visible(true);
+                M.toolbarBack.setEvent(() => { M.script.bulkView.show(); });
+            });
+            return div;
+        }
+
         function newItem(
             fileInfo2: FileInfo2,
             imageFileInfo2: FileInfo2 = fileInfo2,
             canDrag = true,
             isDirectImage = false,
             archiveRef?: Extract<FileRef, { kind: "archive" }>,
+            placeholder?: HTMLElement,
         ) {
 
             // 一般檔案的 Path 與 FullPath 通常相同；archive entry 則是
@@ -1609,20 +1680,14 @@ export class BulkView {
 
             const temp = _pageNow + getDirPath();
             const size = Math.floor(_domBulkViewContent.offsetWidth / getColumns());
-            const div = Lib.newDom(/*html*/`
-                <div class="bulkView-item" role="button">
-                    <div class="bulkView-center bulkView-loading">
-                        <img class="bulkView-img" src="./img/transparent.svg">
-                    </div>
-                </div>
-            `);
+            const div = placeholder ?? createPlaceholder(itemPath);
+            div.dataset.ready = "true";
             if (n !== 0) {
                 div.setAttribute("data-path", itemPath);
                 div.setAttribute("aria-label", `${n} ${Lib.getFileName(fileInfo2.FullPath || fileInfo2.Path)}`);
             }
             div.style.width = size + "px";
-            div.style.minHeight = size + "px";
-            updateSize(div);
+            updateSize();
 
             // 項目建立後即可開啟；尺寸和縮圖可能仍在非同步載入。
             div.addEventListener("click", async () => {
@@ -1711,44 +1776,49 @@ export class BulkView {
                 const writeTime = hasLastWriteTime ? LastWriteTime.substring(11) : "—";
                 const fileSize = Lib.getFileLength(fileInfo2.Lenght);
 
+                div.setAttribute("data-initialized", "true");
                 div.innerHTML = /*html*/`
                 <div class="bulkView-header">
                     <div class="bulkView-number">${n}</div>
                     <div class="bulkView-fileName">${fileName}</div>
                 </div>
                 <div class="bulkView-header2">
-                    <div class="bulkView-tag bulkView-imageSize">${width},${height}</div>
+                    <div class="bulkView-tag bulkView-imageSize">${width}×${height}</div>
                     <div class="bulkView-tag bulkView-fileSize">${fileSize}</div>
                     <div class="bulkView-tag bulkView-lastWriteDate">${writeDate}</div>
                     <div class="bulkView-tag bulkView-lastWriteTime">${writeTime}</div>
                 </div>
-                <div class="bulkView-center">
+                <div class="bulkView-center bulkView-loading">
                     <img class="bulkView-img" src="./img/transparent.svg">
                 </div>`;
 
-                div.setAttribute("data-width", width.toString());
-                div.setAttribute("data-height", height.toString());
                 div.style.width = size + "px";
-                div.style.minHeight = size + "px";
-                updateSize(div);
+                updateSize();
 
                 const domImg = div.querySelector(".bulkView-img") as HTMLImageElement;
                 const domCenter = div.querySelector(".bulkView-center") as HTMLDivElement;
                 const domHeader = div.querySelector(".bulkView-header") as HTMLDivElement;
                 const domHeader2 = div.querySelector(".bulkView-header2") as HTMLDivElement;
 
-                const title = `${M.i18n.t("bulkView.imageSize")}：${width} x ${height}\n` +
+                const title = `${M.i18n.t("bulkView.imageSize")}：${width} × ${height}\n` +
                     `${M.i18n.t("bulkView.fileSize")}：${fileSize}\n` +
                     `${M.i18n.t("bulkView.lastWriteDate")}：${LastWriteTime}`;
                 domHeader.setAttribute("title", title);
                 domHeader2.setAttribute("title", title);
 
-                // 載入失敗時
-                if (domImg.onerror === null) {
-                    domImg.onerror = () => {
-                        domImg.src = "./img/error.svg";
-                    }
-                }
+                // RequestLimiter 設定 onload/onerror，使用獨立監聽器。
+                domImg.addEventListener("load", () => {
+                    if (!domCenter.classList.contains("bulkView-loading") || domImg.getAttribute("src") === "./img/transparent.svg") return;
+                    prepareViewportAnchorRestore(false);
+                    div.setAttribute("data-width", width.toString());
+                    div.setAttribute("data-height", height.toString());
+                    domCenter.classList.remove("bulkView-loading");
+                    updateSize();
+                });
+                domImg.addEventListener("error", () => {
+                    if (!domImg.src.endsWith("/img/error.svg")) domImg.src = "./img/error.svg";
+                    else { domCenter.classList.remove("bulkView-loading"); updateSize(); }
+                });
 
                 if (document.body.contains(div) === false) { return; }
 
@@ -1765,7 +1835,7 @@ export class BulkView {
                     }
 
                     // 如果是 1欄 或 2欄 且有鎖定寬度
-                    if (getFixedWidth() !== "off") {
+                    if (getFixedWidth() !== "off" && !domCenter.classList.contains("bulkView-loading")) {
                         let columns = getColumns();
                         if (columns === 1 || columns === 2) {
                             boxWidth = boxWidth * Number.parseInt(getFixedWidth()) / 100;

@@ -154,6 +154,9 @@
     .bulkView-content[fixedWidth="#{$i*10}"] .bulkView-img {
         width: $i * 10%;
     }
+    .bulkView-content[fixedWidth="#{$i*10}"] .bulkView-loading {
+        width: min(#{$i * 10%}, calc(100% - 10px));
+    }
 }
 
 //無間距模式
@@ -177,17 +180,13 @@
     }
 }
 //雙欄時，讓左右的圖片合併
-.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-center {
-    justify-content: end;
-}
-.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(even) .bulkView-center {
-    justify-content: start;
-}
-.bulkView-content[columns="2"][align="right"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-center {
-    justify-content: start;
-}
+.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-center,
 .bulkView-content[columns="2"][align="right"]:not([gaplessMode="off"]) .bulkView-item:nth-child(even) .bulkView-center {
     justify-content: end;
+}
+.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(even) .bulkView-center,
+.bulkView-content[columns="2"][align="right"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-center {
+    justify-content: start;
 }
 /* #endregion */
 
@@ -204,6 +203,11 @@
     //border: 1px solid var(--color-white40);
     user-select: none;
 }
+.bulkView-indentation .bulkView-header,
+.bulkView-indentation .bulkView-header2 {
+    display: none;
+}
+
 .bulkView-item:hover {
     border: 1px solid var(--color-white10);
 }
@@ -251,6 +255,24 @@
     white-space: nowrap;
 }
 
+.bulkView-tag-loading {
+    box-sizing: border-box;
+    width: 70px;
+    border-color: transparent;
+    background: var(--color-white10);
+    background-image: linear-gradient(100deg, transparent 20%, var(--color-white10) 50%, transparent 80%);
+    background-size: 200% 100%;
+    animation: bulk-view-tag-shimmer 1.5s infinite;
+}
+.bulkView-lastWriteDate.bulkView-tag-loading {
+    width: 90px;
+}
+
+@keyframes bulk-view-tag-shimmer {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+}
+
 .bulkView-center {
     display: flex;
     align-items: flex-start;
@@ -259,11 +281,42 @@
 }
 
 .bulkView-loading {
-    background-image: url("../img/loading.svg");
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: auto 100px;
-    min-height: 100px;
+    width: calc(100% - 10px);
+    aspect-ratio: 1;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--color-white10);
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(100deg, transparent 20%, var(--color-white10) 50%, transparent 80%);
+        transform: translateX(-100%);
+        animation: bulk-view-shimmer 1.5s infinite;
+    }
+    .bulkView-img { visibility: hidden; }
+}
+
+// 無間距模式下佔位圖與實際圖片一樣靠向跨頁中心。
+.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-loading,
+.bulkView-content[columns="2"][align="right"]:not([gaplessMode="off"]) .bulkView-item:nth-child(even) .bulkView-loading {
+    margin-left: auto;
+    margin-right: 0;
+}
+.bulkView-content[columns="2"][align="left"]:not([gaplessMode="off"]) .bulkView-item:nth-child(even) .bulkView-loading,
+.bulkView-content[columns="2"][align="right"]:not([gaplessMode="off"]) .bulkView-item:nth-child(odd) .bulkView-loading {
+    margin-left: 0;
+    margin-right: auto;
+}
+
+@keyframes bulk-view-shimmer {
+    to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bulkView-loading::after, .bulkView-tag-loading { animation: none; }
 }
 
 .bulkView-img {
