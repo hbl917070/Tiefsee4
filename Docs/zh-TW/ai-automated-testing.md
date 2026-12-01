@@ -10,6 +10,8 @@
 
 `tiefsee_measure_image_switch` 使用已觀察到的唯一可見縮圖 selector 送出真實 CDP 滑鼠點擊，再以唯讀 DOM 輪詢目標路徑與工具列尺寸；回報從點擊到工具列更新的時間。測試前必須選中另一張尺寸不同的圖片，並確定目標縮圖在視窗內。工具列更新代表圖片初始化已推進到該階段，不保證實際畫面合成完成，也不取代截圖、手動操作或冷磁碟量測。
 
+`tiefsee_benchmark_bulk_thumbnail` 只接受已載入的本機 vips 縮圖，五次將現有 `<img>` 繪製到離畫面 Canvas 並讀取像素，再以 `no-store` 讀取同一縮圖、五次解碼同一個 Blob；回報尺寸、回應標頭、前 12 個位元組、讀取、解碼和複製時間。它不清除後端縮圖或 OS 快取，不包含大量瀏覽首次生成縮圖、實際 renderer、轉場與螢幕合成；取樣值可能受排程和快取影響。
+
 ## 執行環境需求
 
 - Node.js 22.4 或更新版本；`CdpTest.mjs` 使用 Node.js 全域 `WebSocket`，不需安裝 npm 套件。
@@ -164,7 +166,10 @@ Debug 測試版把 `AppData`、設定檔、暫存資料和 WebView2 user data �
 | 工具 | 用途 |
 | --- | --- |
 | `tiefsee_benchmark_image` | 以指定 `windowId`、絕對 `path` 與 `renderer`（`canvas` 或 `webgl`）量測本機圖片 API、ImageBitmap 解碼與離畫面繪製；每次使用隨機網址及 `no-store`，不測量完整 UI 首次顯示 |
+| `tiefsee_benchmark_bulk_thumbnail` | 量測大量瀏覽已載入縮圖的像素複製與重新解碼，不測量縮圖首次生成或畫面合成 |
 | `tiefsee_measure_image_switch` | 真實點擊可見縮圖，量測至工具列顯示目標路徑和尺寸；不保證畫面已合成 |
+| `tiefsee_observe_startup_preview` | 以真實輸入點擊大量瀏覽項目或返回按鈕，唯讀觀察起始預覽建立與移除；可在預覽期間點擊切換按鈕或按右方向鍵；不保證畫面已合成 |
+| `tiefsee_open_pending_bulk_item` | 進入大量瀏覽並點擊仍在初始化的可見項目，檢查目標檔案是否切換；使用降低轉場動作、唯讀檢查位置及 CDP 輸入，並回報觀察到的圖片初始化回應 |
 | `tiefsee_pages` | 列出頁面及 `windowId`、啟動檔案等識別資訊；`windowId: null` 是未初始化預載頁 |
 | `tiefsee_state` | 讀取指定視窗標題、檔案參數與頁面文字 |
 | `tiefsee_snapshot` | 讀取互動 DOM、可讀名稱、文字和元素座標；回報原生 checkbox／radio 的 checked，以及自訂 ARIA 控件的 role、名稱、`aria-checked`、`aria-disabled`、`aria-labelledby`、`aria-selected`、`aria-expanded` 與 `aria-controls` 狀態；套用自訂樣式而隱藏的 input 會回報關聯標籤 selector |

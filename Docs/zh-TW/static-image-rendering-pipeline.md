@@ -8,6 +8,18 @@
 
 `Tiefseeview` 和既有 Controller 維護縮放、平移、旋轉、鏡像、viewport 與 DPI 狀態。Renderer 讀取 ViewState：WebGL 即時繪圖和閒置品質輸出都使用同一組圖片座標轉換，不另建互動模型。
 
+## 從大量瀏覽進入圖片模式
+
+起始預覽是選用的短暫畫面。`BulkView` 的項目初始化和縮圖載入皆非同步；點擊或返回時，若目前項目已有可用縮圖，`FileShow.openImage()` 在 View Transition 擷取圖片模式畫面之前取得其像素，並同時繼續正式載入。不等待縮圖、也不為預覽額外請求圖片。項目在尺寸尚未取得時仍可點擊；沒有可用預覽就直接走原有流程。
+
+`BulkView.captureStartupPreview()` 只接受圖片初始化成功、非動圖、原始尺寸有效，且 `<img>` 已完成載入的項目。它檢查目前檔案身分、大小和修改時間、項目是否待重新載入，以及 `currentSrc` 是否屬於該項目的圖片 URL；錯誤圖、佔位圖和無法複製的跨來源圖片會回退。壓縮檔 entry 以 session ID 和 entry ID 辨識，不能只比較 logical path；高風險 entry 的通用圖示及無法解析的項目不建立預覽。動圖判斷沿用正式載入使用的 `Lib.isAnimation()`，不另維護格式白名單。此判斷依賴有限長度的檔頭，對特殊或異常封裝並非完整的多幀驗證。
+
+已解碼的縮圖被複製到獨立 Canvas，最長邊限制為 1024 像素，與暫存網址的後續存續無關。它只用於顯示，不加入正式圖片來源、renderer 快取、tile、匯出或 metadata。`TiefseeviewStartupPreview` 沿用 `calculateZoomFullWidth()` 和 `TiefseeviewPositionController`，以**原圖**尺寸、使用者的縮放與對齊、邊距及 DPI 決定顯示位置；大圖原始尺寸只放大 CSS 顯示區並由 viewport 裁切，不配置原圖大小的預覽 Canvas。預覽期間隱藏正式圖片層，避免透明區透出舊圖，並攔截圖片區互動；檔案切換和返回等外部操作仍可使用。視窗尺寸改變會重新定位。
+
+`Tiefseeview` 持有預覽及其生命週期。正式圖片初始化後，Canvas 強制嘗試繪製首幀；若等待期間被新的繪製工作取代，繼續等待最新工作。若 Canvas 改走原生圖片 fallback，還須等待該圖片解碼。WebGL 等待本次來源的 Lanczos 或 WebGL 首幀揭露，原生圖片則等待解碼；完成、失敗或取消都必須解除 loading 和覆蓋層。Canvas 若未成功繪製且沒有後續工作，目前會放棄預覽並回到既有顯示流程，不能把 Promise 結束視為成功繪製。WebGL 的等待與來源版本綁定，新來源或取消會解除舊等待。這些通知代表程式可觀察的繪製／揭露，不代表螢幕合成完成。
+
+`FileLoad` 與 `FileShow` 的載入版本在新請求開始時使舊結果失效；切換檔案、切換模式或重新開檔時，舊預覽、圖片載入等待及相關監聽器會清理，避免舊回呼撤除新預覽。舊後端 API 本身不一定可取消；版本檢查的責任是防止其完成後更新新畫面。50 ms 的返回轉場保留舊畫面是視覺效果，不是載入完成的保證。
+
 ## Canvas 路徑
 
 Canvas 路徑沿用原有完整圖片載入方式：前端選擇縮放層 URL，後端 `ImageProcessingService` 產生或讀取該倍率的完整圖片，瀏覽器解碼後由 Canvas 依 ViewState 裁切和縮放到 viewport。Canvas 的 `highQualityLimit` 與降級設定仍由原有路徑管理；WebGL 不使用這個限制。

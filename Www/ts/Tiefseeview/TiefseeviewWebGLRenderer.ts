@@ -71,6 +71,7 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
     private renderFrame = 0;
     private requestController: AbortController | null = null;
     private sourceRevision = 0;
+    private firstFrameWaiter: { revision: number; resolve: (ready: boolean) => void } | null = null;
     private activeLevelScale: number | null = null;
     private activeQualityScale: number | null = null;
     private qualityRegionKey = "";
@@ -309,6 +310,7 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
                     this.canvas.style.visibility = "hidden";
                     renderer.show();
                     this.sourceVisible = true;
+                    this.finishFirstFrame(true);
                     this.sourceRevealPending = false;
                     if (isRenderDiagnosticsEnabled()) console.info("[Tiefseeview WebGL] 首幀已由 Lanczos3 顯示", { sourceScale });
                     this.scheduleIdleQualityUpdate("預覽顯示後");
@@ -321,6 +323,10 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
             this.sourceRevealPending = true;
             await this.render();
             if (!this.isCurrentSource(source, revision)) return;
+            if (!this.sourceVisible) {
+                this.finishFirstFrame(false);
+                return;
+            }
             this.lanczosRenderer?.clearSource();
             this.sourceVisible = true;
             this.sourceRevealPending = false;
@@ -336,8 +342,25 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
             this.canvas.style.visibility = "hidden";
             void this.render().catch(renderError => {
                 console.error("WebGL 新來源 fallback 首幀繪製失敗。", renderError);
+                this.finishFirstFrame(false);
             });
         });
+    }
+
+    /** 等待本次來源的實際首幀揭露；來源被取代時立即解除等待。 */
+    public waitForFirstFrame(): Promise<boolean> {
+        this.finishFirstFrame(false);
+        if (this.source === null || this.tiles.length === 0) return Promise.resolve(false);
+        return new Promise(resolve => { this.firstFrameWaiter = { revision: this.sourceRevision, resolve }; });
+    }
+
+    public cancelFirstFrameWait(): void { this.finishFirstFrame(false); }
+
+    private finishFirstFrame(ready: boolean): void {
+        const waiter = this.firstFrameWaiter;
+        if (waiter === null) return;
+        this.firstFrameWaiter = null;
+        waiter.resolve(ready && waiter.revision === this.sourceRevision);
     }
 
     private isCurrentSource(source: TiefseeviewImageSource, revision: number): boolean {
@@ -373,6 +396,7 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
     }
 
     public async setSource(source: TiefseeviewImageSource | null, keepCurrentFrame = false): Promise<void> {
+        this.finishFirstFrame(false);
         const revision = ++this.sourceRevision;
         window.clearTimeout(this.qualityTimer);
         this.requestController?.abort();
@@ -1010,6 +1034,7 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
     }
 
     public dispose(): void {
+        this.finishFirstFrame(false);
         if (this.disposed) return;
         this.disposed = true;
         this.performanceMonitor.dispose();
@@ -1272,6 +1297,7 @@ export class TiefseeviewWebGLRenderer implements TiefseeviewImageRenderer {
                     this.sourceVisible = true;
                     this.canvas.style.display = "";
                     this.canvas.style.visibility = "visible";
+                    this.finishFirstFrame(true);
                 }
                 for (const waiter of this.renderWaiters.splice(0)) waiter.resolve();
             } catch (error) {

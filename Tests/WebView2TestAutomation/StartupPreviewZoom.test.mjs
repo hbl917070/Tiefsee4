@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { build } from "../../Www/node_modules/esbuild/lib/main.js";
+const result = await build({ entryPoints: [fileURLToPath(new URL("../../Www/ts/Tiefseeview/TiefseeviewZoomController.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", write: false });
+const { calculateZoomFullWidth } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+const names = ["fitWindowOrImageOriginal", "fitWindow", "imageOriginal", "fiwWindowWidth", "fitWindowHeight", "windowWidthRatio", "windowHeightRatio", "imageWidthPx", "imageHeightPx"];
+const types = Object.fromEntries(names.map((name, index) => [name, index]));
+const options = { zoomTypes: types, margins: {top:10,bottom:10,left:10,right:10}, dpiZoom:2, originalWidth:4000, originalHeight:2000, deg:0, viewportWidth:1000, viewportHeight:600, toNumber:Number };
+assert.equal(calculateZoomFullWidth(options, types.imageOriginal), 2000);
+assert.equal(calculateZoomFullWidth(options, types.fitWindowOrImageOriginal), 980);
+assert.equal(calculateZoomFullWidth(options, types.windowWidthRatio, 50), 490);
+assert.equal(calculateZoomFullWidth(options, types.imageHeightPx, 300), 300);
+assert.equal(Math.round(calculateZoomFullWidth({...options, deg:90}, types.fitWindow)), 580);
+assert.equal(calculateZoomFullWidth({...options, originalWidth:200, originalHeight:100}, types.fitWindowOrImageOriginal), 100);
+console.log("Preview zoom geometry checks passed");

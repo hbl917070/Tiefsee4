@@ -37,8 +37,17 @@ export class TiefseeviewMediaLoader {
     private tempImg?: HTMLImageElement;
     private scaleImages: TiefseeviewScaleImage[] = [];
     private pendingVideoLoadCancel: (() => void) | null = null;
+    private imageLoadRevision = 0;
+    private readonly pendingImageLoads = new Set<() => void>();
 
     constructor(private readonly options: TiefseeviewMediaLoaderOptions) { }
+
+    /** 立即解除舊圖片的等待，並使其後續工作失效。 */
+    public cancelImageLoads(): void {
+        this.imageLoadRevision++;
+        for (const cancel of this.pendingImageLoads) cancel();
+        this.pendingImageLoads.clear();
+    }
 
     public getScaleImageItem(scale: number): TiefseeviewScaleImageItem {
         let ret = this.scaleImages[0]!;
@@ -53,19 +62,24 @@ export class TiefseeviewMediaLoader {
     }
 
     public async preloadImg(url: string, isInitSize: undefined | boolean = true): Promise<boolean> {
+        const revision = this.imageLoadRevision;
         const img = document.createElement("img");
         img.fetchPriority = "high";
         const loaded = await new Promise<boolean>(resolve => {
-            img.addEventListener("load", () => {
-                if (isInitSize) this.options.setOriginalSize(img.naturalWidth, img.naturalHeight);
-                resolve(true);
-            });
-            img.addEventListener("error", () => {
-                if (isInitSize) this.options.setOriginalSize(1, 1);
-                resolve(false);
-            });
+            const finish = (result: boolean) => {
+                img.onload = null;
+                img.onerror = null;
+                this.pendingImageLoads.delete(cancel);
+                resolve(result);
+            };
+            const cancel = () => { finish(false); img.removeAttribute("src"); };
+            this.pendingImageLoads.add(cancel);
+            img.onload = () => finish(true);
+            img.onerror = () => finish(false);
             img.src = url;
         });
+        if (revision !== this.imageLoadRevision) return false;
+        if (isInitSize) this.options.setOriginalSize(loaded ? img.naturalWidth : 1, loaded ? img.naturalHeight : 1);
         this.tempImg = img;
         return loaded;
     }
@@ -174,9 +188,11 @@ export class TiefseeviewMediaLoader {
     }
 
     public async loadImg(url: string): Promise<boolean> {
+        const revision = this.imageLoadRevision;
         this.cancelVideoLoad();
         this.options.setUrl(url);
         const loaded = await this.preloadImg(url);
+        if (revision !== this.imageLoadRevision) return false;
         this.options.mediaRenderer.setDataType("img");
         if (loaded === false) {
             await this.showError(() => this.options.getUrl() === url);
@@ -192,9 +208,10 @@ export class TiefseeviewMediaLoader {
 
     /** 顯示內建錯誤圖並使用錯誤圖的顯示尺寸，不改動來源 URL。 */
     public async showError(isCurrent: () => boolean = () => true): Promise<void> {
+        const revision = this.imageLoadRevision;
         const errorUrl = this.options.getErrorUrl();
         await this.preloadImg(errorUrl, false);
-        if (isCurrent() === false) return;
+        if (revision !== this.imageLoadRevision || isCurrent() === false) return;
         const errorImage = this.tempImg;
         if (errorImage !== undefined && errorImage.naturalWidth > 0 && errorImage.naturalHeight > 0) {
             this.options.setOriginalSize(errorImage.naturalWidth, errorImage.naturalHeight);
@@ -205,10 +222,12 @@ export class TiefseeviewMediaLoader {
     }
 
     public async loadBigimg(url: string): Promise<boolean> {
+        const revision = this.imageLoadRevision;
         this.cancelVideoLoad();
         this.options.setUrl(url);
         this.options.setDisplaySizeInitialized(false);
         const loaded = await this.preloadImg(url);
+        if (revision !== this.imageLoadRevision) return false;
         this.options.mediaRenderer.setDataType("bigimg");
         if (loaded === false) {
             await this.showError(() => this.options.getUrl() === url);
@@ -230,6 +249,7 @@ export class TiefseeviewMediaLoader {
         zoomType: TiefseeviewZoomType,
         zoomValue: number
     ): Promise<boolean> {
+        const revision = this.imageLoadRevision;
         this.cancelVideoLoad();
         this.options.setOriginalSize(width, height);
         this.scaleImages = images;
@@ -242,6 +262,7 @@ export class TiefseeviewMediaLoader {
         const imageItem = this.getScaleImageItem(scale);
         this.options.mediaRenderer.setDataType("bigimgscale");
         const loaded = await this.preloadImg(imageItem.url, false);
+        if (revision !== this.imageLoadRevision) return false;
         if (loaded === false) {
             await this.showError(() => this.options.getUrl() === url);
             return false;

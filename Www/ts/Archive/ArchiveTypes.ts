@@ -31,6 +31,13 @@ export type FileRef =
         logicalPath: string;
     };
 
+/** 比較目前來源身份；archive logical path 不足以區分不同 session。 */
+export function isSameFileRef(a: FileRef | undefined, b: FileRef | undefined): boolean {
+    if (!a || !b || a.kind !== b.kind) return false;
+    if (a.kind === "filesystem" && b.kind === "filesystem") return a.path === b.path;
+    return a.kind === "archive" && b.kind === "archive" && a.sessionId === b.sessionId && a.entryId === b.entryId;
+}
+
 /** 後端在 sessions/open 回傳的單一 entry metadata。 */
 export interface ArchiveEntryMetadata {
     /** entry 在目前 session 內的穩定索引。 */

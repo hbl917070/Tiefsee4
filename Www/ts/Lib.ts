@@ -163,13 +163,14 @@ export class Lib {
     }
 
     /**
-     * 判斷是否為動圖 (gif、apng、webp動圖、svg)
+     * 判斷是否使用動態圖片路徑 (gif、apng、動態 webp／avif、svg)
      * @param fileInfo2 
      * @returns 
      */
     public static isAnimation(fileInfo2: FileInfo2) {
         const hex = fileInfo2.HexValue;
-        if (Lib.getExtension(fileInfo2.Path) === ".svg") {
+        const extension = Lib.getExtension(fileInfo2.FullPath || fileInfo2.Path);
+        if (extension === ".svg" || extension === ".avifs") {
             return true;
         }
         if (hex.startsWith("47 49 46 38")) { // gif
@@ -184,9 +185,20 @@ export class Lib {
             if (hex.indexOf("41 4E 49 4D") > 0) { // ANIM
                 return true;
             }
+            // VP8X 的動畫旗標位於固定位置，ANIM 區塊可能在讀取的檔頭範圍以外。
+            const bytes = hex.trim().split(/\s+/);
+            if (bytes[12] === "56" && bytes[13] === "50" && bytes[14] === "38" && bytes[15] === "58" &&
+                (Number.parseInt(bytes[20], 16) & 0x02) !== 0) return true;
         }
-        if (hex.includes("66 74 79 70 61 76 69 73")) { // avif
-            return true;
+        // AVIF 的 avis 可能是 major brand，也可能出現在 ftyp compatible brands。
+        if (hex.indexOf("66 74 79 70") === 12) {
+            const bytes = hex.trim().split(/\s+/);
+            const size = Number.parseInt(bytes.slice(0, 4).join(""), 16);
+            const hasAvis = (offset: number) => bytes.slice(offset, offset + 4).join("") === "61766973";
+            if (hasAvis(8)) return true;
+            for (let offset = 16; offset + 4 <= Math.min(size, bytes.length); offset += 4) {
+                if (hasAvis(offset)) return true;
+            }
         }
         return false;
     }

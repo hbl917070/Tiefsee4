@@ -52,6 +52,8 @@ export interface TiefseeviewCanvasRendererOptions {
 export class TiefseeviewCanvasRenderer implements TiefseeviewRenderer {
     private viewState: TiefseeviewViewState | null = null;
     private readonly performanceMonitor = new TiefseeviewRenderPerformanceMonitor("Canvas");
+    private latestDraw: Promise<boolean | undefined> | null = null;
+    private drawWorkRevision = 0;
 
     constructor(private readonly options: TiefseeviewCanvasRendererOptions) { }
 
@@ -67,10 +69,35 @@ export class TiefseeviewCanvasRenderer implements TiefseeviewRenderer {
         if (startedAt !== 0) this.performanceMonitor.recordFrame(performance.now() - startedAt);
     }
 
+    /** 強制繪製目前來源；只有確實繪製且未被新繪製取代時才回傳成功。 */
+    public async renderFirstFrame(): Promise<boolean> {
+        let draw = this.draw(true);
+        if (this.latestDraw !== draw) return false;
+        while (true) {
+            try {
+                const ready = await draw;
+                if (this.latestDraw === draw) return ready === true;
+            } catch (error) {
+                if (this.latestDraw === draw) throw error;
+            }
+            // 等待中若有新的繪製取代本次工作，必須等那次工作完成。
+            if (this.latestDraw === null) return false;
+            draw = this.latestDraw;
+        }
+    }
+
     /** 此相容 Renderer 不持有獨立資源；快取與 Worker 仍由 CanvasCache 管理。 */
     public dispose(): void { this.performanceMonitor.dispose(); }
 
-    public async draw(isImmediatelyRun?: boolean) {
+    public draw(isImmediatelyRun?: boolean): Promise<boolean | undefined> {
+        const revision = this.drawWorkRevision;
+        const draw = this.drawCore(isImmediatelyRun);
+        // 未進入重繪的排程不可取代仍在等待 ImageBitmap 的實際繪製。
+        if (revision !== this.drawWorkRevision) this.latestDraw = draw;
+        return draw;
+    }
+
+    private async drawCore(isImmediatelyRun?: boolean): Promise<boolean | undefined> {
 
             this.options.updateClip(); // 更新裁切
 
@@ -220,6 +247,7 @@ export class TiefseeviewCanvasRenderer implements TiefseeviewRenderer {
                 || Math.abs(sWidth - this.options.tempDrawImage.sWidth) > margin / 2
                 || Math.abs(sHeight - this.options.tempDrawImage.sHeight) > margin / 2
             ) {
+                this.drawWorkRevision++;
                 this.performanceMonitor.recordCanvasRasterization();
                 this.options.tempDrawImage = {
                     scale: scale,
@@ -237,9 +265,14 @@ export class TiefseeviewCanvasRenderer implements TiefseeviewRenderer {
                 if (nowWidth > 65535 || nowHeight > 65535 || nowWidth * nowHeight > 265690000) {
                     console.log("圖片過大，無法渲染", this.options.url);
                     this.options.setDataType("img");
-                    await this.options.loadImg(this.options.url);
-                    // 載入圖片後必須重新設定大小
-                    this.options.setDataSize(nowWidth);
+                    const sourceUrl = this.options.url;
+                    const pendingLoad = this.options.loadImg(sourceUrl);
+                    const revision = this.options.tempCanvasSN;
+                    const loaded = await pendingLoad;
+                    // 被新來源取消的舊 fallback 不可改寫目前圖片的尺寸。
+                    if (loaded && revision === this.options.tempCanvasSN && this.options.url === sourceUrl) {
+                        this.options.setDataSize(nowWidth);
+                    }
                     return;
                 }
 
@@ -408,6 +441,8 @@ export class TiefseeviewCanvasRenderer implements TiefseeviewRenderer {
                 if (w > 10 && h > 10) {
                     this.options.debouncedSharpening();
                 }
+
+                return tc === this.options.tempCanvasSN;
 
             }
 

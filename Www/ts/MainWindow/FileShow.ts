@@ -8,6 +8,8 @@ import { Lib } from "../Lib";
 import { VideoToolbar } from "./VideoToolbar";
 import { TiefseeviewWebGPUUnsupportedError } from "../Tiefseeview/TiefseeviewLanczosRenderer";
 import { isRenderDiagnosticsEnabled } from "../Tiefseeview/TiefseeviewDiagnostics";
+import type { BulkViewStartupPreview } from "./BulkView";
+import { isSameFileRef } from "../Archive/ArchiveTypes";
 
 export class FileShow {
 
@@ -25,6 +27,7 @@ export class FileShow {
     public getIsLoaded;
     public getGroupType;
     public videoToolbar;
+    public cancelPendingLoad: () => void;
 
     public tiefseeview;
     public dom_imgview;
@@ -117,19 +120,43 @@ export class FileShow {
 
         /** 目前的頁面轉場；新切換會立即取消舊動畫。 */
         let activePageTransition: ViewTransition | undefined;
+        // 新檔案的 metadata 仍在讀取時，舊 viewer 請求就必須立即失效。
+        this.cancelPendingLoad = () => {
+            ++viewLoadRevision;
+            _isLoaded = false;
+            _tiefseeview.cancelPendingImageLoads();
+            _tiefseeview.clearStartupPreview();
+            _tiefseeview.setLoading(false);
+            activePageTransition?.skipTransition();
+        };
 
         /** 切換顯示類型，回傳本次載入版本；若被新請求取代則回傳 null。 */
-        async function setShowType(groupType: string): Promise<number | null> {
+        async function setShowType(groupType: string, preview: BulkViewStartupPreview | null = null): Promise<number | null> {
             // 在等待轉場前就使舊載入失效；版本屬於本次請求，不能在 await 後重新讀取。
             const request = ++viewLoadRevision;
+            _tiefseeview.cancelPendingImageLoads();
+            _tiefseeview.clearStartupPreview();
             activePageTransition?.skipTransition();
+            const apply = () => {
+                applyShowType(groupType);
+                if (preview && preview.path === M.fileLoad.getFilePath() &&
+                    isSameFileRef(preview.fileRef, M.fileLoad.getCurrentFileRef())) {
+                    let zoom = (<any>TiefseeviewZoomType)[M.config.settings.image.tiefseeviewZoomType];
+                    let align = (<any>TiefseeviewAlignType)[M.config.settings.image.tiefseeviewAlignType];
+                    if (zoom === undefined) zoom = TiefseeviewZoomType.fitWindowOrImageOriginal;
+                    if (align === undefined) align = TiefseeviewAlignType.center;
+                    _tiefseeview.showStartupPreview(preview, zoom, M.config.settings.image.tiefseeviewZoomValue,
+                        align, M.config.settings.image.tiefseeviewRenderer === "webgl");
+                    _tiefseeview.setLoading(true, 200);
+                }
+            };
             const shouldAnimate = groupType !== _groupType &&
                 (groupType === GroupType.bulkView || _groupType === GroupType.bulkView) &&
                 groupType !== GroupType.none && groupType !== GroupType.welcome &&
                 !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
                 typeof document.startViewTransition === "function";
             if (!shouldAnimate) {
-                applyShowType(groupType);
+                apply();
                 return request;
             }
 
@@ -137,14 +164,14 @@ export class FileShow {
             let transition: ViewTransition;
             try {
                 transition = document.startViewTransition(() => {
-                    if (request === viewLoadRevision) { applyShowType(groupType); }
+                    if (request === viewLoadRevision) { apply(); }
                 });
             } catch (error) {
                 // 無法啟動轉場時仍立即切換，不影響載入。
                 delete document.documentElement.dataset.bulkTransition;
                 console.warn("無法啟動大量瀏覽轉場", error);
                 if (request !== viewLoadRevision) return null;
-                applyShowType(groupType);
+                apply();
                 return request;
             }
             activePageTransition = transition;
@@ -358,7 +385,9 @@ export class FileShow {
             _videoToolbar.setVisible(false);
             _motionPhotoFileInfo = fileInfo2?.IsMotionPhoto === true ? fileInfo2 : null;
             updateMotionPhotoToggle(fileInfo2, false);
-            const requestRevision = await setShowType(GroupType.img);
+            const preview = _groupType === GroupType.bulkView
+                ? M.bulkView.captureStartupPreview(M.fileLoad.getFilePath(), fileInfo2) : null;
+            const requestRevision = await setShowType(GroupType.img, preview);
             if (requestRevision === null || requestRevision !== viewLoadRevision) return;
             let imgurl = fileInfo2.Path; // 圖片網址
 
@@ -372,6 +401,9 @@ export class FileShow {
             const arUrl = imgData.arUrl;
             const isAnimation = imgData.isAnimation;
             const isFail = imgData.isFail;
+            if (preview && (isAnimation || isFail || width !== preview.width || height !== preview.height)) {
+                _tiefseeview.clearStartupPreview();
+            }
 
             // 如果圖片載入失敗，就接著判斷是否為文字檔
             if (isFail) {
@@ -593,7 +625,6 @@ export class FileShow {
         async function initTiefseeviewDisplay(isCurrent: () => boolean = () => true): Promise<boolean> {
             await _tiefseeview.transformRefresh(false); // 初始化 旋轉、鏡像
             if (isCurrent() === false) return false;
-            _tiefseeview.setLoading(false);
             _tiefseeview.setEventChangeZoom(((ratio: number) => {
                 const txt = (ratio * 100).toFixed(0) + "%"
 
@@ -611,7 +642,10 @@ export class FileShow {
             if (alignType === undefined) { alignType = TiefseeviewAlignType.center; }
             _tiefseeview.zoomFull(zoomType, zoomVal);
             _tiefseeview.setAlign(alignType);
-            _tiefseeview.showWebGLImage();
+            if (!_tiefseeview.finishStartupPreview()) {
+                _tiefseeview.setLoading(false);
+                _tiefseeview.showWebGLImage();
+            }
             return true;
         }
 

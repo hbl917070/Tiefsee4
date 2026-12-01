@@ -108,6 +108,13 @@ export class FileLoad {
         /** loadFile是否正在處理中 */
         var _isLoadFileFinish = true;
         let viewerFilePath = "";
+        let showFileRevision = 0;
+        /** 使已開始或排隊中的 viewer 工作失效，包含讀取新來源 metadata 的等待期間。 */
+        function invalidateViewerLoad(): number {
+            M.fileShow.cancelPendingLoad();
+            _showFileThrottle.run = undefined;
+            return ++showFileRevision;
+        }
         this.isCurrentViewerReady = (path: string) =>
             path !== "" && path === getFilePath() && path === viewerFilePath && M.fileShow.getIsLoaded();
         /** 當前是否為 大量瀏覽模式 */
@@ -594,6 +601,8 @@ export class FileLoad {
                 return;
             }
 
+            invalidateViewerLoad();
+
             await WV_System.NewFileWatcher("fileList", ""); // 取消偵測檔案變化
 
             await leaveArchiveMode();
@@ -636,6 +645,8 @@ export class FileLoad {
 
             const uniquePaths = Array.from(new Set(archivePaths));
             if (uniquePaths.length === 0) { return; }
+
+            invalidateViewerLoad();
 
             _isLoadFileFinish = false;
             M.script.window.enabledLoading(true);
@@ -866,6 +877,7 @@ export class FileLoad {
                 console.log("loadFile處理中");
                 return;
             }
+            if (!noLoad) invalidateViewerLoad();
             _isLoadFileFinish = false;
             let fileWatcherStarted = false;
             // Bridge/API 呼叫本身不可取消；在每個等待點檢查，並清理這次載入建立的 watcher。
@@ -1378,6 +1390,9 @@ export class FileLoad {
             if (_flagFile < 0) { _flagFile = 0; }
             if (_flagFile >= _arFile.length) { _flagFile = _arFile.length - 1; }
 
+            // 讀取新檔案資訊可能需要時間；不要讓舊圖片在等待期間完成並覆寫畫面。
+            const requestRevision = invalidateViewerLoad();
+
             if (_isArchiveMode) {
                 await showArchiveEntry();
                 return;
@@ -1387,11 +1402,14 @@ export class FileLoad {
             // 清單已建立時，當前檔案資訊失敗只顯示 error.svg，不清空清單。
             let fileInfo2: FileInfo2 | undefined = await WebAPI.getFileInfo2(loadingPath)
                 .catch(async error => {
+                    if (requestRevision !== showFileRevision || loadingPath !== getFilePath() || _isArchiveMode) return undefined;
                     // 例外不應跳過檔案列表焦點與 title 更新；這些狀態不依賴檔案資訊內容。
                     await showFileUpdataUI();
+                    if (requestRevision !== showFileRevision || loadingPath !== getFilePath() || _isArchiveMode) return undefined;
                     await showFileLoadErrorImage(error, undefined, loadingPath);
                     return undefined;
                 });
+            if (requestRevision !== showFileRevision || loadingPath !== getFilePath() || _isArchiveMode) return;
             if (fileInfo2 === undefined) {
                 if (_isBulkView) {
                     // 大量瀏覽已先切換狀態；目前檔案資訊失敗時仍完成列表初始化，避免只切換一半。
@@ -1405,6 +1423,7 @@ export class FileLoad {
                 await showFileUpdataUI();
             }
 
+            if (requestRevision !== showFileRevision || loadingPath !== getFilePath() || _isArchiveMode) return;
             await showFileUpdataImg(fileInfo2);
         }
 
@@ -1533,11 +1552,14 @@ export class FileLoad {
 
             const loadingPath = _isArchiveMode ? undefined : getFilePath();
             const viewerPath = _isArchiveMode ? fileInfo2.FullPath : fileInfo2.Path;
+            const requestRevision = showFileRevision;
+            const requestedBulkView = _isBulkView;
             const run = async () => {
                 // 節流工作會晚於呼叫端執行，因此執行時仍須確認 QuickLook 工作階段有效。
                 signal?.removeEventListener("abort", clearPending);
-                if (signal?.aborted) return;
+                if (signal?.aborted || requestRevision !== showFileRevision) return;
                 const handleLoadError = async (error: unknown) => {
+                    if (signal?.aborted || requestRevision !== showFileRevision || requestedBulkView !== _isBulkView) return;
                     if (_isArchiveMode) {
                         // archive entry 維持既有處理方式，只記錄失敗，避免清掉整個 archive session。
                         console.error("[Archive] 檔案內容載入失敗。", error);
@@ -1549,7 +1571,8 @@ export class FileLoad {
                 const loadViewer = (viewer: Promise<void>) => viewer.catch(handleLoadError);
 
                 if (_isBulkView) {
-                    await loadViewer(M.fileShow.openBulkView());
+                    // viewer 可能正在等待慢速後端解碼；節流器不可因此阻擋下一個選檔請求。
+                    void loadViewer(M.fileShow.openBulkView());
 
                 } else {
 
@@ -1564,11 +1587,11 @@ export class FileLoad {
                             return;
                         }
                     }
-                    if (signal?.aborted) return;
+                    if (signal?.aborted || requestRevision !== showFileRevision) return;
 
                     if (_groupType === GroupType.img || _groupType === GroupType.unknown) {
                         viewerFilePath = viewerPath;
-                        await loadViewer(M.fileShow.openImage(fileInfo2));
+                        void loadViewer(M.fileShow.openImage(fileInfo2));
                     }
                     if (_groupType === GroupType.video) {
                         viewerFilePath = viewerPath;

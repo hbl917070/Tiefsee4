@@ -13,6 +13,8 @@ import { TiefseeviewCanvasCache } from "./Tiefseeview/TiefseeviewCanvasCache";
 import { TiefseeviewWebGLRenderer } from "./Tiefseeview/TiefseeviewWebGLRenderer";
 import type { TiefseeviewImageSource } from "./Tiefseeview/TiefseeviewImageSource";
 import type { TiefseeviewAffineTransform, TiefseeviewViewState } from "./Tiefseeview/TiefseeviewTypes";
+import { TiefseeviewStartupPreview } from "./Tiefseeview/TiefseeviewStartupPreview";
+import type { BulkViewStartupPreview } from "./MainWindow/BulkView";
 
 /**
  * 圖片瀏覽器
@@ -37,6 +39,10 @@ export class Tiefseeview {
     public showError: (isCurrent?: () => boolean) => Promise<void>;
     /** 同步釋放目前的影片來源並清除 WebGL 來源。 */
     public clearSource;
+    public cancelPendingImageLoads: () => void;
+    public showStartupPreview: (preview: BulkViewStartupPreview, zoom: TiefseeviewZoomType, zoomValue: number, align: TiefseeviewAlignType, fractional: boolean) => void;
+    public clearStartupPreview: () => void;
+    public finishStartupPreview: () => boolean;
     public loadNone; // 載入空白圖片
     public setLoading; // 顯示或隱藏 loading
     public getMargin; // 取得 外距
@@ -154,6 +160,8 @@ export class Tiefseeview {
         let webglRenderer: TiefseeviewWebGLRenderer | null = null;
         let webglSource: TiefseeviewImageSource | null = null;
         let webglLoadRevision = 0;
+        let startupPreview: TiefseeviewStartupPreview | null = null;
+        let currentAlign = TiefseeviewAlignType.center;
 
         var _dpiZoom = 1;
         var _isDpizoomAUto = true;
@@ -373,6 +381,48 @@ export class Tiefseeview {
         this.loadVideo = loadVideo;
         this.showError = showError;
         this.clearSource = clearMediaSource;
+        this.cancelPendingImageLoads = cancelPendingImageLoads;
+        this.clearStartupPreview = () => { webglRenderer?.cancelFirstFrameWait(); startupPreview?.dispose(); startupPreview = null; };
+        this.showStartupPreview = (preview, zoom, zoomValue, align, fractional) => {
+            this.clearStartupPreview();
+            try {
+                startupPreview = new TiefseeviewStartupPreview(_domTiefseeview, _domDpiZoom, preview,
+                    () => _dpiZoom, getMargin, zoom, zoomValue, align, fractional);
+            } catch (error) {
+                console.warn("無法建立圖片起始預覽", error);
+                this.clearStartupPreview();
+            }
+        };
+        this.finishStartupPreview = () => {
+            const preview = startupPreview;
+            if (preview === null) return false;
+            const type = domMediaRenderer.getDataType();
+            let frame: Promise<boolean>;
+            if (type === "webgl" && webglRenderer !== null) {
+                frame = webglRenderer.waitForFirstFrame();
+                webglRenderer.showSource();
+            } else if (type === "bigimg" || type === "bigimgscale") {
+                canvasRenderer.setViewState(getViewState());
+                frame = canvasRenderer.renderFirstFrame().then(async ready => {
+                    // 超大 Canvas 會改走 <img>；等該來源解碼後才交接。
+                    if (!ready && startupPreview === preview && domMediaRenderer.getDataType() === "img") {
+                        await _domImg.decode();
+                        return true;
+                    }
+                    return ready;
+                });
+            } else {
+                frame = _domImg.decode().then(() => true);
+            }
+            void frame.then(ready => {
+                if (!ready && startupPreview === preview) console.warn("圖片首幀未就緒，放棄起始預覽。");
+            }).catch(error => { console.warn("圖片首幀準備失敗", error); }).finally(() => {
+                if (startupPreview !== preview) return;
+                this.clearStartupPreview();
+                setLoading(false);
+            });
+            return true;
+        };
         this.loadNone = loadNone;
         this.setLoading = setLoading;
         this.getRendering = getRendering;
@@ -454,6 +504,8 @@ export class Tiefseeview {
                 // 圖片隨視窗縮放
                 if (_isZoomWithWindow && _tempZoomWithWindow) {
                     zoomFull(_tempTiefseeviewZoomType, _tempTiefseeviewZoomTypeVal);
+                    // zoomFull 會重設位置；區域變動後仍須保留指定的對齊方式。
+                    positionController.setAlign(currentAlign);
                 }
             })
         }).observe(_domDpiZoom);
@@ -621,7 +673,13 @@ export class Tiefseeview {
         //#region 載入圖片(入口)
 
         function preloadImg(url: string, isInitSize: undefined | boolean = true) { return mediaLoader.preloadImg(url, isInitSize); }
+        function cancelPendingImageLoads() {
+            mediaLoader.cancelImageLoads();
+            // 已開始的 Canvas 非同步繪製也不能在切換後回寫目前畫面。
+            _tempCanvasSN++;
+        }
         function clearMediaSource() {
+            cancelPendingImageLoads();
             mediaLoader.cancelVideoLoad();
             webglLoadRevision++;
             webglSource?.dispose();
@@ -642,6 +700,7 @@ export class Tiefseeview {
             return mediaLoader.loadBigimgscale(images, width, height, zoomType, zoomValue);
         }
         async function loadWebGLImage(source: TiefseeviewImageSource, zoomType: TiefseeviewZoomType, zoomValue: number): Promise<void> {
+            cancelPendingImageLoads();
             mediaLoader.cancelVideoLoad();
             const keepCurrentFrame = webglRenderer?.beginSourceReplacement() === true;
             webglLoadRevision++;
@@ -889,7 +948,10 @@ export class Tiefseeview {
         /**
          * 設定對齊
          */
-        function setAlign(type: TiefseeviewAlignType) { positionController.setAlign(type); }
+        function setAlign(type: TiefseeviewAlignType) {
+            currentAlign = type;
+            positionController.setAlign(type);
+        }
 
         function getOriginalWidth() {
             return _tempOriginalWidth;

@@ -567,6 +567,8 @@ async function inspectForWindow(windowId, selector = "button,[title],[aria-label
           ariaExpanded: element.getAttribute("aria-expanded"),
           ariaControls: element.getAttribute("aria-controls"),
           title: element.title, ariaLabel: element.getAttribute("aria-label"), className: String(element.className),
+          image: element instanceof HTMLImageElement ? { complete:element.complete, naturalWidth:element.naturalWidth,
+            naturalHeight:element.naturalHeight, currentSrc:element.currentSrc } : undefined,
           value: "value" in element ? element.value : undefined,
           selectionStart: element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.selectionStart : undefined,
           selectionEnd: element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.selectionEnd : undefined,
@@ -1120,9 +1122,8 @@ async function benchmarkImageForWindow(windowId, path, renderer) {
           gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
           gl.useProgram(program); texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         }
-        const url = new URL('/api/files/content', window.APIURL);
-        url.searchParams.set('path', path);
-        url.searchParams.set('benchmark', crypto.randomUUID());
+        // 伺服器以 Uri.UnescapeDataString 處理 path，空白必須編碼為 %20 而非 +。
+        const url = new URL('/api/files/content?path=' + encodeURIComponent(path) + '&benchmark=' + crypto.randomUUID(), window.APIURL);
         const t0 = performance.now();
         const response = await fetch(url, {cache:'no-store'});
         if (!response.ok) throw new Error('HTTP '+response.status);
@@ -1156,6 +1157,41 @@ async function benchmarkImageForWindow(windowId, path, renderer) {
   } finally { cdp.close(); }
 }
 
+/** 量測已載入縮圖的畫素複製，以及重新讀取同一縮圖後的離畫面解碼。 */
+async function benchmarkBulkThumbnail(windowId, selector) {
+  const { target, cdp } = await findWindowTarget(windowId);
+  try {
+    const state = await readState(target, cdp);
+    if (state?.windowId !== windowId) throw new Error("Target identity changed before benchmark.");
+    const result = await cdp.call("Runtime.evaluate", { expression:`(async () => {
+      const imgs=[...document.querySelectorAll(${JSON.stringify(selector)})];
+      if(imgs.length!==1 || !(imgs[0] instanceof HTMLImageElement)) throw new Error('Expected one image');
+      const img=imgs[0];
+      if(!img.complete || img.naturalWidth<=0 || img.naturalHeight<=0) throw new Error('Thumbnail is not loaded');
+      const url=new URL(img.currentSrc);
+      if(url.origin!==location.origin || url.pathname!=='/api/images/vips/resize') throw new Error('Not a local vips thumbnail');
+      const canvas=document.createElement('canvas');
+      canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
+      const context=canvas.getContext('2d'); if(!context) throw new Error('Canvas unavailable');
+      const copyMs=[];
+      for(let i=0;i<5;i++) { const start=performance.now(); context.clearRect(0,0,canvas.width,canvas.height);
+        context.drawImage(img,0,0); context.getImageData(0,0,1,1); copyMs.push(performance.now()-start); }
+      const fetchStart=performance.now();
+      const response=await fetch(url,{cache:'no-store'});
+      if(!response.ok) throw new Error('HTTP '+response.status);
+      const blob=await response.blob(), fetched=performance.now();
+      const signature=Array.from(new Uint8Array(await blob.slice(0,12).arrayBuffer()));
+      const decodeMs=[];
+      for(let i=0;i<5;i++) { const start=performance.now(); const bitmap=await createImageBitmap(blob);
+        decodeMs.push(performance.now()-start); bitmap.close(); }
+      return {status:response.status,mime:response.headers.get('content-type'),bytes:blob.size,signature,
+        width:img.naturalWidth,height:img.naturalHeight,fetchMs:fetched-fetchStart,decodeMs,copyMs};
+    })()`, returnByValue:true, awaitPromise:true });
+    if(result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result?.value;
+  } finally { cdp.close(); }
+}
+
 async function measureWebViewBoundsForWindow(windowId) {
   const { cdp } = await findWindowTarget(windowId);
   try {
@@ -1182,7 +1218,175 @@ async function measureWebViewBoundsForWindow(windowId) {
   } finally { cdp.close(); }
 }
 
+/** 送出真實縮圖點擊，唯讀觀察短暫的起始預覽建立及移除。 */
+async function observeStartupPreview(windowId, selector, cancelSelector, cancelKey) {
+  const { target, cdp } = await findWindowTarget(windowId);
+  try {
+    const state = await readState(target, cdp);
+    if (state?.windowId !== windowId) throw new Error("Target identity changed before input.");
+    const location = await cdp.call("Runtime.evaluate", { expression: `(() => {
+      const items=[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e=>{
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+        return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
+      });
+      if(items.length!==1) return null;
+      const r=items[0].getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+      return x>=0 && y>=0 && x<innerWidth && y<innerHeight ? {x,y} : null;
+    })()`, returnByValue:true });
+    const point=location.result?.value;
+    if (!point) throw new Error("Thumbnail is not uniquely visible in the viewport.");
+    const observation=cdp.call("Runtime.evaluate", { expression: `new Promise(resolve => {
+      const root=document.querySelector('#mView-tiefseeview');
+      const events=[];
+      let seen=false;
+      const observer=new MutationObserver(() => {
+        const canvas=root.querySelector('.tiefseeview-startup-preview canvas');
+        if(canvas && !seen) {
+          seen=true;
+          const rect=canvas.getBoundingClientRect();
+          events.push({type:'shown',width:canvas.width,height:canvas.height,rect:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}});
+        }
+        if(seen && !canvas) { observer.disconnect(); clearTimeout(timer); events.push({type:'removed'}); resolve(events); }
+      });
+      observer.observe(root,{childList:true,subtree:true});
+      const timer=setTimeout(()=>{observer.disconnect();resolve(events)},4000);
+    })`, awaitPromise:true, returnByValue:true });
+    await cdp.call("Runtime.evaluate", {expression:"1",returnByValue:true});
+    await cdp.call("Input.dispatchMouseEvent", {type:"mouseMoved",x:point.x,y:point.y});
+    await cdp.call("Input.dispatchMouseEvent", {type:"mousePressed",x:point.x,y:point.y,button:"left",buttons:1,clickCount:1});
+    await cdp.call("Input.dispatchMouseEvent", {type:"mouseReleased",x:point.x,y:point.y,button:"left",buttons:0,clickCount:1});
+    let cancelled = false;
+    if (cancelSelector || cancelKey) {
+      const start=Date.now();
+      while (Date.now()-start<2000) {
+        const found=await cdp.call("Runtime.evaluate", {expression:`(() => {
+          if(!document.querySelector('.tiefseeview-startup-preview')) return null;
+          if(${JSON.stringify(cancelKey === "ArrowRight")}) return {keyboard:true};
+          const matches=[...document.querySelectorAll(${JSON.stringify(cancelSelector)})].filter(e=>{
+            const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+            return r.width>0 && r.height>0 && s.display!=='none' && s.visibility!=='hidden';
+          });
+          if(matches.length!==1) return null;
+          const r=matches[0].getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+          return x>=0 && y>=0 && x<innerWidth && y<innerHeight ? {x,y} : null;
+        })()`,returnByValue:true});
+        const p=found.result?.value;
+        if(p) {
+          if (p.keyboard) {
+            await cdp.call("Input.dispatchKeyEvent", {type:"keyDown",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
+            await cdp.call("Input.dispatchKeyEvent", {type:"keyUp",key:"ArrowRight",code:"ArrowRight",windowsVirtualKeyCode:39});
+          } else {
+            await cdp.call("Input.dispatchMouseEvent", {type:"mouseMoved",x:p.x,y:p.y});
+            await cdp.call("Input.dispatchMouseEvent", {type:"mousePressed",x:p.x,y:p.y,button:"left",buttons:1,clickCount:1});
+            await cdp.call("Input.dispatchMouseEvent", {type:"mouseReleased",x:p.x,y:p.y,button:"left",buttons:0,clickCount:1});
+          }
+          cancelled=true;
+          break;
+        }
+        await new Promise(resolve=>setTimeout(resolve,5));
+      }
+    }
+    const result=await observation;
+    return { windowId, cancelled, events:result.result?.value ?? [] };
+  } finally { cdp.close(); }
+}
+
+/** 進入大量瀏覽後，立即對仍在初始化的項目送出真實點擊。 */
+async function openPendingBulkItem(windowId) {
+  const { target, cdp } = await findWindowTarget(windowId);
+  try {
+    const state = await readState(target, cdp);
+    if (state?.windowId !== windowId) throw new Error("Target identity changed before input.");
+    const initRequests = new Map();
+    cdp.on("Network.responseReceived", message => {
+      if (message.response?.url?.includes("/api/images/vips/init?")) {
+        const url = new URL(message.response.url);
+        initRequests.set(message.requestId, { path:url.searchParams.get("path"), tileMode:url.searchParams.get("tileMode"), status:message.response.status });
+      }
+    });
+    const responses = [];
+    cdp.on("Network.loadingFinished", message => {
+      const request=initRequests.get(message.requestId);
+      if (!request) return;
+      initRequests.delete(message.requestId);
+      void cdp.call("Network.getResponseBody", {requestId:message.requestId}).then(value => {
+        try { responses.push({ ...request, data:JSON.parse(value.body) }); } catch { }
+      }).catch(() => {});
+    });
+    await cdp.call("Network.enable");
+    // 降低轉場時間，讓測試能在慢速檔案的初始化期間穩定點擊項目。
+    await cdp.call("Emulation.setEmulatedMedia", {features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+    const button = await cdp.call("Runtime.evaluate", { expression: `(() => {
+      const matches=[...document.querySelectorAll('div[title="大量瀏覽模式"]')].filter(e=>{
+        const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0 && r.height>0 && s.visibility!=='hidden' && s.display!=='none';
+      });
+      if(matches.length!==1)return null;
+      const r=matches[0].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,current:document.querySelector('#window-titlebar-text')?.title};
+    })()`, returnByValue:true });
+    const click = async p => {
+      await cdp.call("Input.dispatchMouseEvent", {type:"mouseMoved",x:p.x,y:p.y});
+      await cdp.call("Input.dispatchMouseEvent", {type:"mousePressed",x:p.x,y:p.y,button:"left",buttons:1,clickCount:1});
+      await cdp.call("Input.dispatchMouseEvent", {type:"mouseReleased",x:p.x,y:p.y,button:"left",buttons:0,clickCount:1});
+    };
+    if (!button.result?.value) throw new Error("Bulk view button is not uniquely visible.");
+    await click(button.result.value);
+    const deadline=Date.now()+20000;
+    let item, diagnostic;
+    while(Date.now()<deadline) {
+      const result=await cdp.call("Runtime.evaluate", {expression:`(() => {
+        const current=${JSON.stringify(button.result.value.current)};
+        const pending=[...document.querySelectorAll('.bulkView-item[data-path]:has(.bulkView-loading)')];
+        for(const e of pending) {
+          const path=e.getAttribute('data-path'),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+          if(path===current || x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue;
+          if(document.elementFromPoint(x,y)?.closest('.bulkView-item')!==e) continue;
+          return {item:{path,x,y},count:pending.length};
+        }
+        const e=pending[0], r=e?.getBoundingClientRect();
+        return {item:null,count:pending.length,first:r?{x:r.x,y:r.y,width:r.width,height:r.height,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.className}:null};
+      })()`,returnByValue:true});
+      const sample=result.result?.value;
+      if(sample?.count && (!diagnostic || sample.count>diagnostic.count)) diagnostic=sample;
+      item=sample?.item;
+      if(item) {
+        await cdp.call("Input.dispatchMouseEvent", {type:"mouseMoved",x:item.x,y:item.y});
+        const valid=await cdp.call("Runtime.evaluate", {expression:`(() => {
+          const e=document.elementFromPoint(${item.x},${item.y})?.closest('.bulkView-item');
+          return {ok:e?.getAttribute('data-path')===${JSON.stringify(item.path)} && !!e.querySelector('.bulkView-loading'),
+            actual:e?.getAttribute('data-path'),pending:!!e?.querySelector('.bulkView-loading')};
+        })()`,returnByValue:true});
+        diagnostic={...diagnostic,afterMove:valid.result?.value,attempt:item};
+        if(valid.result?.value?.ok) {
+          await cdp.call("Input.dispatchMouseEvent", {type:"mousePressed",x:item.x,y:item.y,button:"left",buttons:1,clickCount:1});
+          await cdp.call("Input.dispatchMouseEvent", {type:"mouseReleased",x:item.x,y:item.y,button:"left",buttons:0,clickCount:1});
+          break;
+        }
+        item=null;
+      }
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    if(!item) throw new Error("No visible, pending bulk item became available: " + JSON.stringify(diagnostic ?? null));
+    const switchDeadline=Date.now()+30000;
+    let result;
+    while(Date.now()<switchDeadline) {
+      const response=await cdp.call("Runtime.evaluate", {expression:`(() => ({
+        showType:document.body.getAttribute('showType'),
+        title:document.querySelector('#window-titlebar-text')?.title,
+        pendingPreview:!!document.querySelector('.tiefseeview-startup-preview')
+      }))()`,returnByValue:true});
+      result=response.result?.value;
+      if(result?.showType==='img' && result.title===item.path && responses.filter(response=>response.path===item.path).length>=2) break;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    return {windowId,path:item.path,wasPending:true,result,opened:result?.showType==='img' && result?.title===item.path,
+      imageInit:responses.filter(response=>response.path===item.path)};
+  } finally { cdp.close(); }
+}
+
 const mcpTools = [
+  { name: "tiefsee_benchmark_bulk_thumbnail", description: "量測已載入大量瀏覽縮圖的畫素複製及離畫面解碼。", inputSchema: { type:"object", properties:{ windowId:{type:"string"}, selector:{type:"string"} }, required:["windowId","selector"], additionalProperties:false } },
+  { name: "tiefsee_open_pending_bulk_item", description: "進入大量瀏覽並以真實輸入點擊仍在初始化的可見項目，確認切換檔案。", inputSchema: { type: "object", properties: { windowId: { type: "string" } }, required: ["windowId"], additionalProperties: false } },
+  { name: "tiefsee_observe_startup_preview", description: "真實點擊縮圖並唯讀觀察起始預覽建立及移除；可在預覽期間點擊切換按鈕或按右方向鍵。", inputSchema: { type: "object", properties: { windowId: { type: "string" }, selector: { type: "string" }, cancelSelector: { type: "string" }, cancelKey: { type: "string", enum: ["ArrowRight"] } }, required: ["windowId", "selector"], additionalProperties: false } },
   { name: "tiefsee_measure_webview_bounds", description: "讀取隔離 Debug 視窗的原生 WebView2 尺寸與頁面尺寸，供 DPI 裁切研究。", inputSchema: { type: "object", properties: { windowId: { type: "string" } }, required: ["windowId"], additionalProperties: false } },
   { name: "tiefsee_benchmark_image", description: "針對指定圖片量測 Tiefsee 本機 API 傳輸、ImageBitmap 解碼與離畫面 Canvas 或 WebGL 繪製。", inputSchema: { type: "object", properties: { windowId: { type: "string" }, path: { type: "string" }, renderer: { type: "string", enum: ["canvas", "webgl"] } }, required: ["windowId", "path", "renderer"], additionalProperties: false } },
   { name: "tiefsee_measure_image_switch", description: "以真實滑鼠切圖，量測直到工具列顯示指定圖片尺寸的時間。", inputSchema: { type: "object", properties: { windowId: { type: "string" }, selector: { type: "string" }, path: { type: "string" }, width: { type: "integer", minimum: 1 }, height: { type: "integer", minimum: 1 } }, required: ["windowId", "selector", "path", "width", "height"], additionalProperties: false } },
@@ -1244,6 +1448,9 @@ async function callMcpTool(name, args) {
   }
 
   switch (name) {
+    case "tiefsee_benchmark_bulk_thumbnail": return await benchmarkBulkThumbnail(args.windowId, args.selector);
+    case "tiefsee_open_pending_bulk_item": return await openPendingBulkItem(args.windowId);
+    case "tiefsee_observe_startup_preview": return await observeStartupPreview(args.windowId, args.selector, args.cancelSelector, args.cancelKey);
     case "tiefsee_measure_webview_bounds": return await measureWebViewBoundsForWindow(args.windowId);
     case "tiefsee_benchmark_image": return await benchmarkImageForWindow(args.windowId, args.path, args.renderer);
     case "tiefsee_measure_image_switch": return await measureImageSwitch(args.windowId, args.selector, args.path, args.width, args.height);

@@ -5,8 +5,17 @@ import { Throttle } from "../Throttle";
 import { TiefseeScroll } from "../TiefseeScroll";
 import { Toast } from "../Toast";
 import { WebAPI } from "../WebAPI";
-import { ArchiveEntryItem, getArchiveLogicalPath } from "../Archive/ArchiveTypes";
+import { getArchiveLogicalPath, isSameFileRef } from "../Archive/ArchiveTypes";
+import type { ArchiveEntryItem, FileRef } from "../Archive/ArchiveTypes";
 import { MainWindow } from "./MainWindow";
+
+export interface BulkViewStartupPreview {
+    path: string;
+    fileRef: FileRef;
+    width: number;
+    height: number;
+    canvas: HTMLCanvasElement;
+}
 
 /** 
  * 大量瀏覽模式
@@ -31,6 +40,7 @@ export class BulkView {
     public decColumns;
     public incrFixedWidth;
     public decFixedWidth;
+    public captureStartupPreview: (path: string, file: FileInfo2) => BulkViewStartupPreview | null;
 
     constructor(M: MainWindow) {
 
@@ -125,6 +135,42 @@ export class BulkView {
 
         /** 每個圖片項目的尺寸監聽器 */
         const _itemResizeObservers = new Map<HTMLElement, ResizeObserver>();
+        const previewItems = new WeakMap<HTMLElement, {
+            width: number; height: number; urls: Set<string>; writeTime: number; length: number;
+            archiveRef?: Extract<FileRef, { kind: "archive" }>;
+        }>();
+
+        // 擷取已解碼的縮圖，最多 1024×1024，絕不等待或重新請求來源。
+        this.captureStartupPreview = (path: string, file: FileInfo2): BulkViewStartupPreview | null => {
+            // saveCurrentState() 會在切換前清掉 _isVisible，但此時列表 DOM 仍是可擷取的舊畫面。
+            if (_domBulkView.style.display === "none") return null;
+            const item = Array.from(_domBulkViewContent.querySelectorAll<HTMLElement>(".bulkView-item"))
+                .find(candidate => candidate.dataset.path === path);
+            if (!item || item.dataset.reload === "true") return null;
+            const info = previewItems.get(item);
+            const img = item.querySelector<HTMLImageElement>(".bulkView-img");
+            const currentRef: FileRef | undefined = M.fileLoad.getCurrentFileRef();
+            const itemRef: FileRef = info?.archiveRef ?? { kind: "filesystem", path };
+            if (!isSameFileRef(currentRef, itemRef)) return null;
+            if (!info || info.writeTime !== file.LastWriteTimeUtc || info.length !== file.Lenght || Lib.isAnimation(file) ||
+                !img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0 ||
+                !info.urls.has(img.currentSrc)) return null;
+            try {
+                const scale = Math.min(1, 1024 / img.naturalWidth, 1024 / img.naturalHeight);
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+                const context = canvas.getContext("2d");
+                if (!context) return null;
+                context.drawImage(img, 0, 0, canvas.width, canvas.height);
+                // 跨來源圖像污染畫布時必須立即放棄，不能把它交給預覽層。
+                context.getImageData(0, 0, 1, 1);
+                if (item.dataset.path !== path || !item.isConnected || !info.urls.has(img.currentSrc)) return null;
+                return { path, fileRef: itemRef, width: info.width, height: info.height, canvas };
+            } catch {
+                return null;
+            }
+        };
 
         this.visible = visible;
         this.pageNext = pageNext;
@@ -888,7 +934,7 @@ export class BulkView {
                                 if (temp !== _pageNow + getDirPath()) {
                                     return;
                                 }
-                                const domItem = newItem(fileInfo2);
+                                const domItem = newItem(fileInfo2, fileInfo2, true, false, archiveItem.ref);
                                 _domBulkViewContent.appendChild(domItem);
                                 if (fileInfo2.FullPath === currentFilePath || fileInfo2.Path === currentFilePath) {
                                     keepCurrentImageVisible(currentFilePath, targetTop);
@@ -1550,6 +1596,7 @@ export class BulkView {
             imageFileInfo2: FileInfo2 = fileInfo2,
             canDrag = true,
             isDirectImage = false,
+            archiveRef?: Extract<FileRef, { kind: "archive" }>,
         ) {
 
             // 一般檔案的 Path 與 FullPath 通常相同；archive entry 則是
@@ -1571,10 +1618,39 @@ export class BulkView {
             `);
             if (n !== 0) {
                 div.setAttribute("data-path", itemPath);
+                div.setAttribute("aria-label", `${n} ${Lib.getFileName(fileInfo2.FullPath || fileInfo2.Path)}`);
             }
             div.style.width = size + "px";
             div.style.minHeight = size + "px";
             updateSize(div);
+
+            // 項目建立後即可開啟；尺寸和縮圖可能仍在非同步載入。
+            div.addEventListener("click", async () => {
+                if (div.getAttribute("data-reload") === "true") {
+                    const newItemDom = await pathToItem(fileInfo2.Path);
+                    if (!div.isConnected || !_isVisible) return;
+                    div.insertAdjacentElement("afterend", newItemDom);
+                    removeItem(div);
+                    updateItemNumber();
+                } else if (div.hasAttribute("data-path")) {
+                    let index = _arFile.indexOf(itemPath);
+                    // 清單可能在初始化或使用者點擊前已更新，不可讓 -1 指向其他檔案。
+                    if (index < 0) return;
+                    if (_arFile.length > 0 && _arFile[0] === _svgIndentation) index -= 1;
+                    if (index < 0) return;
+                    _pendingCurrentFilePath = itemPath;
+                    M.fileLoad.setIsBulkViewSub(true);
+                    await M.script.bulkView.close(index);
+                    M.toolbarBack.visible(true);
+                    M.toolbarBack.setEvent(() => { M.script.bulkView.show(); });
+                }
+            });
+
+            if (canDrag) {
+                Lib.addDragThresholdListener(div, 5, () => {
+                    if (div.hasAttribute("data-path")) M.script.file.dragDropFile(fileInfo2.FullPath);
+                });
+            }
 
             setTimeout(async () => {
 
@@ -1598,6 +1674,17 @@ export class BulkView {
                     width = imgData.width;
                     height = imgData.height;
                     arUrl = imgData.arUrl;
+                    if (!imgData.isFail && !imgData.isAnimation &&
+                        Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+                        try {
+                            previewItems.set(div, {
+                                width, height, writeTime: fileInfo2.LastWriteTimeUtc, length: fileInfo2.Lenght, archiveRef,
+                                urls: new Set(arUrl.map(item => new URL(item.url, document.baseURI).href))
+                            });
+                        } catch {
+                            // 預覽來源無法辨識時不影響原本的大量瀏覽載入。
+                        }
+                    }
                 }
 
                 if (temp !== _pageNow + getDirPath()) { // 已經載入其他資料夾，或是切換到其他頁
@@ -1644,43 +1731,6 @@ export class BulkView {
                 div.style.width = size + "px";
                 div.style.minHeight = size + "px";
                 updateSize(div);
-
-                // 點擊圖片後，退出大量瀏覽模式
-                div.addEventListener("click", async () => {
-                    if (div.getAttribute("data-reload") === "true") {
-                        let newItemDom = await pathToItem(fileInfo2.Path);
-                        div.insertAdjacentElement("afterend", newItemDom);
-                        removeItem(div);
-                        updateItemNumber(); // 更新左上角的圖片編號
-
-                    } else if (n !== 0) {
-
-                        // saveCurrentState 執行時 FileLoad 尚未切換索引，先記錄即將進入的圖片
-                        _pendingCurrentFilePath = itemPath;
-                        M.fileLoad.setIsBulkViewSub(true);
-                        let index = _arFile.indexOf(itemPath);
-
-                        if (_arFile.length > 0 && _arFile[0] === _svgIndentation) { // 如果有使用首圖縮排
-                            index -= 1;
-                        }
-                        await M.script.bulkView.close(index);
-
-                        // 設定返回按鈕
-                        M.toolbarBack.visible(true);
-                        M.toolbarBack.setEvent(() => {
-                            M.script.bulkView.show();
-                        });
-                    }
-                });
-
-                // 快速拖曳
-                if (canDrag) {
-                    Lib.addDragThresholdListener(div, 5, () => {
-                        if (n !== 0) {
-                            M.script.file.dragDropFile(fileInfo2.FullPath);
-                        }
-                    });
-                }
 
                 const domImg = div.querySelector(".bulkView-img") as HTMLImageElement;
                 const domCenter = div.querySelector(".bulkView-center") as HTMLDivElement;

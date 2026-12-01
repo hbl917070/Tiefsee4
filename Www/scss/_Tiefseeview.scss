@@ -4,6 +4,18 @@
     overflow: hidden;
     position: relative;
 
+    &.has-startup-preview > :is(.tiefseeview-dpizoom, .tiefseeview-webgl-canvas, .tiefseeview-lanczos-canvas, .scroll-x, .scroll-y) {
+        visibility: hidden;
+    }
+
+    .tiefseeview-startup-preview {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        z-index: 90;
+        touch-action: none;
+    }
+
     // 用於縮放 dpi
     .tiefseeview-dpizoom {
         position: relative;

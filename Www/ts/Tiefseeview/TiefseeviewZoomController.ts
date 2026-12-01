@@ -29,6 +29,80 @@ interface ZoomControllerOptions {
     toNumber: (value: string | number) => number;
 }
 
+/** 不依賴目前圖片狀態，供正式圖片及起始預覽共用初始縮放計算。 */
+export function calculateZoomFullWidth(options: {
+    zoomTypes: ZoomTypes;
+    margins: { top: number; left: number; bottom: number; right: number };
+    dpiZoom: number;
+    originalWidth: number;
+    originalHeight: number;
+    deg: number;
+    viewportWidth: number;
+    viewportHeight: number;
+    toNumber: (value: string | number) => number;
+}, type: TiefseeviewZoomType, value?: number): number {
+    const types = options.zoomTypes;
+    const margins = options.margins;
+    const dpiZoom = options.dpiZoom;
+    const originalWidth = options.originalWidth;
+    const originalHeight = options.originalHeight;
+    if (type === undefined) { type = types.fitWindow; }
+    if (value === undefined) { value = 100; }
+    let width = 1;
+
+    const rect = getRotateRect(originalWidth, originalHeight, 0, 0, options.deg);
+    const rotatedWidth = rect.rectWidth;
+    const rotatedHeight = rect.rectHeight;
+
+    if (type === types.fitWindowOrImageOriginal) {
+        if (originalWidth / dpiZoom > (options.viewportWidth - margins.left - margins.right) ||
+            originalHeight / dpiZoom > (options.viewportHeight - margins.top - margins.bottom)) {
+            type = types.fitWindow;
+        } else {
+            type = types.imageOriginal;
+        }
+    }
+    if (type === types.imageOriginal) {
+        width = originalWidth / dpiZoom;
+    }
+    if (type === types.fitWindow) {
+        const ratioW = rotatedWidth / (options.viewportWidth - margins.left - margins.right);
+        const ratioH = rotatedHeight / (options.viewportHeight - margins.top - margins.bottom);
+        type = ratioW > ratioH ? types.fiwWindowWidth : types.fitWindowHeight;
+    }
+    if (type === types.fiwWindowWidth) {
+        value = 100;
+        type = types.windowWidthRatio;
+    }
+    if (type === types.fitWindowHeight) {
+        value = 100;
+        type = types.windowHeightRatio;
+    }
+    if (type === types.windowWidthRatio) {
+        let availableWidth = options.viewportWidth - margins.left - margins.right;
+        if (availableWidth < 10) { availableWidth = 10; }
+        const ratio = originalWidth / rotatedWidth;
+        width = availableWidth * ratio * (value / 100);
+    }
+    if (type === types.windowHeightRatio) {
+        let availableHeight = options.viewportHeight - margins.top - margins.bottom;
+        if (availableHeight < 10) { availableHeight = 10; }
+        const ratio = originalWidth / rotatedWidth;
+        const ratioXY = rotatedWidth / rotatedHeight;
+        width = availableHeight * ratio * ratioXY * (value / 100);
+    }
+    if (type === types.imageWidthPx) {
+        const ratio = originalWidth / rotatedWidth;
+        width = options.toNumber(value) * ratio / dpiZoom;
+    }
+    if (type === types.imageHeightPx) {
+        const ratio = originalWidth / rotatedWidth;
+        const ratioXY = rotatedWidth / rotatedHeight;
+        width = options.toNumber(value) * ratio * ratioXY / dpiZoom;
+    }
+    return width;
+}
+
 /** 管理適合視窗、比例縮放與錨點縮放。 */
 export class TiefseeviewZoomController {
     constructor(private readonly options: ZoomControllerOptions) { }
@@ -57,66 +131,17 @@ export class TiefseeviewZoomController {
     }
 
     getZoomFullWidth(type: TiefseeviewZoomType, value?: number) {
-        const types = this.options.zoomTypes;
-        const margins = this.options.getMargins();
-        const dpiZoom = this.options.getDpiZoom();
-        const originalWidth = this.options.getOriginalWidth();
-        const originalHeight = this.options.getOriginalHeight();
-        if (type === undefined) { type = types.fitWindow; }
-        if (value === undefined) { value = 100; }
-        let width = 1;
-
-        const rect = getRotateRect(originalWidth, originalHeight, 0, 0, this.options.getDeg());
-        const rotatedWidth = rect.rectWidth;
-        const rotatedHeight = rect.rectHeight;
-
-        if (type === types.fitWindowOrImageOriginal) {
-            if (originalWidth / dpiZoom > (this.options.viewport.offsetWidth - margins.left - margins.right) ||
-                originalHeight / dpiZoom > (this.options.viewport.offsetHeight - margins.top - margins.bottom)) {
-                type = types.fitWindow;
-            } else {
-                type = types.imageOriginal;
-            }
-        }
-        if (type === types.imageOriginal) {
-            width = originalWidth / dpiZoom;
-        }
-        if (type === types.fitWindow) {
-            const ratioW = rotatedWidth / (this.options.viewport.offsetWidth - margins.left - margins.right);
-            const ratioH = rotatedHeight / (this.options.viewport.offsetHeight - margins.top - margins.bottom);
-            type = ratioW > ratioH ? types.fiwWindowWidth : types.fitWindowHeight;
-        }
-        if (type === types.fiwWindowWidth) {
-            value = 100;
-            type = types.windowWidthRatio;
-        }
-        if (type === types.fitWindowHeight) {
-            value = 100;
-            type = types.windowHeightRatio;
-        }
-        if (type === types.windowWidthRatio) {
-            let availableWidth = this.options.viewport.offsetWidth - margins.left - margins.right;
-            if (availableWidth < 10) { availableWidth = 10; }
-            const ratio = originalWidth / rotatedWidth;
-            width = availableWidth * ratio * (value / 100);
-        }
-        if (type === types.windowHeightRatio) {
-            let availableHeight = this.options.viewport.offsetHeight - margins.top - margins.bottom;
-            if (availableHeight < 10) { availableHeight = 10; }
-            const ratio = originalWidth / rotatedWidth;
-            const ratioXY = rotatedWidth / rotatedHeight;
-            width = availableHeight * ratio * ratioXY * (value / 100);
-        }
-        if (type === types.imageWidthPx) {
-            const ratio = originalWidth / rotatedWidth;
-            width = this.options.toNumber(value) * ratio / dpiZoom;
-        }
-        if (type === types.imageHeightPx) {
-            const ratio = originalWidth / rotatedWidth;
-            const ratioXY = rotatedWidth / rotatedHeight;
-            width = this.options.toNumber(value) * ratio * ratioXY / dpiZoom;
-        }
-        return width;
+        return calculateZoomFullWidth({
+            zoomTypes: this.options.zoomTypes,
+            margins: this.options.getMargins(),
+            dpiZoom: this.options.getDpiZoom(),
+            originalWidth: this.options.getOriginalWidth(),
+            originalHeight: this.options.getOriginalHeight(),
+            deg: this.options.getDeg(),
+            viewportWidth: this.options.viewport.offsetWidth,
+            viewportHeight: this.options.viewport.offsetHeight,
+            toNumber: this.options.toNumber,
+        }, type, value);
     }
 
     zoomIn(x?: number, y?: number, zoomRatio?: number, rendering?: TiefseeviewImageRendering) {

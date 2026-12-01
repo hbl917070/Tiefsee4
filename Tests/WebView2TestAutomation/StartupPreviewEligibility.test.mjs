@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { build } from "../../Www/node_modules/esbuild/lib/main.js";
+
+const result = await build({ entryPoints: [fileURLToPath(new URL("../../Www/ts/Lib.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", write: false });
+const { Lib } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+const refsResult = await build({ entryPoints: [fileURLToPath(new URL("../../Www/ts/Archive/ArchiveTypes.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", write: false });
+const { isSameFileRef } = await import(`data:text/javascript;base64,${Buffer.from(refsResult.outputFiles[0].contents).toString("base64")}`);
+const fromBytes = (path, bytes) => ({ Path: path, FullPath: path, HexValue: Array.from(bytes, x => x.toString(16).padStart(2,"0").toUpperCase()).join(" ") });
+assert.equal(Lib.isAnimation(fromBytes("image.avif", Buffer.from("00000020667479706176696600000000617669666d6966316d6961664d413142", "hex"))), false);
+assert.equal(Lib.isAnimation(fromBytes("image.avif", Buffer.from("0000002066747970617669730000000061766973", "hex"))), true);
+assert.equal(Lib.isAnimation(fromBytes("image.avif", Buffer.from("000000186674797061766966000000006176696661766973", "hex"))), true);
+assert.equal(Lib.isAnimation(fromBytes("image.avifs", [])), true);
+assert.equal(Lib.isAnimation(fromBytes("image.gif", Buffer.from("GIF89a"))), true);
+assert.equal(Lib.isAnimation(fromBytes("image.png", Buffer.from("89504e470d0a1a0a000000086163544c0000000100000000", "hex"))), true);
+assert.equal(Lib.isAnimation(fromBytes("image.png", Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"))), false);
+assert.equal(Lib.isAnimation(fromBytes("image.svg", [])), true);
+assert.equal(Lib.isAnimation(fromBytes("image.jxr", [0x49,0x49,0xbc,0x01])), false);
+assert.equal(Lib.isAnimation(fromBytes("image.webp", Buffer.from("524946460000000057454250565038580a00000002000000", "hex"))), true);
+assert.equal(Lib.isAnimation(fromBytes("image.webp", Buffer.from("524946460000000057454250565038580a00000000000000", "hex"))), false);
+const image = {kind:"archive",archivePath:"a.zip",sessionId:"session-a",entryId:3,logicalPath:"photo.avif"};
+assert.equal(isSameFileRef(image, {...image}), true);
+assert.equal(isSameFileRef(image, {...image, sessionId:"session-b"}), false);
+assert.equal(isSameFileRef(image, {...image, entryId:4}), false);
+assert.equal(isSameFileRef({kind:"filesystem",path:"a"}, {kind:"filesystem",path:"a"}), true);
+assert.equal(isSameFileRef({kind:"filesystem",path:"a"}, {kind:"filesystem",path:"b"}), false);
+assert.equal(isSameFileRef(undefined, image), false);
+console.log("Existing animation classification and source identity checks passed");
