@@ -120,6 +120,13 @@ export class FileShow {
 
         /** 目前的頁面轉場；新切換會立即取消舊動畫。 */
         let activePageTransition: ViewTransition | undefined;
+        const skippedPageTransitions = new WeakSet<ViewTransition>();
+        function skipActivePageTransition() {
+            if (activePageTransition) {
+                skippedPageTransitions.add(activePageTransition);
+                activePageTransition.skipTransition();
+            }
+        }
         // 新檔案的 metadata 仍在讀取時，舊 viewer 請求就必須立即失效。
         this.cancelPendingLoad = () => {
             ++viewLoadRevision;
@@ -127,7 +134,7 @@ export class FileShow {
             _tiefseeview.cancelPendingImageLoads();
             _tiefseeview.clearStartupPreview();
             _tiefseeview.setLoading(false);
-            activePageTransition?.skipTransition();
+            skipActivePageTransition();
         };
 
         /** 切換顯示類型，回傳本次載入版本；若被新請求取代則回傳 null。 */
@@ -136,9 +143,12 @@ export class FileShow {
             const request = ++viewLoadRevision;
             _tiefseeview.cancelPendingImageLoads();
             _tiefseeview.clearStartupPreview();
-            activePageTransition?.skipTransition();
-            const apply = () => {
+            skipActivePageTransition();
+            const apply = async () => {
                 applyShowType(groupType);
+                if (groupType === GroupType.bulkView) {
+                    await M.bulkView.load2();
+                }
                 if (preview && preview.path === M.fileLoad.getFilePath() &&
                     isSameFileRef(preview.fileRef, M.fileLoad.getCurrentFileRef())) {
                     let zoom = (<any>TiefseeviewZoomType)[M.config.settings.image.tiefseeviewZoomType];
@@ -156,25 +166,30 @@ export class FileShow {
                 !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
                 typeof document.startViewTransition === "function";
             if (!shouldAnimate) {
-                apply();
-                return request;
+                await apply();
+                return request === viewLoadRevision ? request : null;
             }
 
             document.documentElement.dataset.bulkTransition = groupType === GroupType.bulkView ? "forward" : "back";
             let transition: ViewTransition;
             try {
                 transition = document.startViewTransition(() => {
-                    if (request === viewLoadRevision) { apply(); }
+                    if (request === viewLoadRevision) { return apply(); }
                 });
             } catch (error) {
                 // 無法啟動轉場時仍立即切換，不影響載入。
                 delete document.documentElement.dataset.bulkTransition;
                 console.warn("無法啟動大量瀏覽轉場", error);
                 if (request !== viewLoadRevision) return null;
-                apply();
-                return request;
+                await apply();
+                return request === viewLoadRevision ? request : null;
             }
             activePageTransition = transition;
+            // ready 會在動畫啟動前被跳過時 reject；其他錯誤仍應保留診斷資訊。
+            transition.ready.catch(error => {
+                if (skippedPageTransitions.has(transition) && error?.name === "AbortError") return;
+                console.error("大量瀏覽轉場無法開始", error);
+            });
             transition.finished.catch(() => {}).finally(() => {
                 if (activePageTransition === transition) {
                     activePageTransition = undefined;
@@ -780,7 +795,6 @@ export class FileShow {
                 let time = formatLastWriteTime(timeUtc);
                 setToolbarInfoContent(dom_writeTime, time);
             }
-            await M.bulkView.load2();
         }
 
     }

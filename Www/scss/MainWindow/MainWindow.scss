@@ -193,7 +193,7 @@
 :root[data-bulk-transition] .main-C { view-transition-name: bulk-workspace; }
 ::view-transition-group(bulk-workspace) {
     overflow: clip;
-    animation-duration: 150ms;
+    animation-duration: 200ms;
 }
 ::view-transition-old(bulk-workspace) { display: none; }
 ::view-transition-new(bulk-workspace) {
@@ -203,14 +203,16 @@
     animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
     animation-fill-mode: both;
 }
-:root[data-bulk-transition="forward"]::view-transition-new(bulk-workspace) { animation-name: bulk-page-enter-up; }
-:root[data-bulk-transition="back"]::view-transition-group(bulk-workspace) { animation-duration: 200ms; }
-// 返回時先保留大量瀏覽畫面 50ms，讓圖片有時間載入，以減少切換時的閃爍。
-// 這不是載入完成的保證；50ms 後仍按時顯示圖片模式。
-:root[data-bulk-transition="back"]::view-transition-old(bulk-workspace) {
+// 切換時先保留舊畫面 50ms，讓新內容有時間準備，以減少切換時的閃爍。
+// 這不是載入完成的保證；50ms 後仍按時顯示新畫面。
+:root[data-bulk-transition]::view-transition-old(bulk-workspace) {
     display: block;
     height: 100%;
     animation: bulk-page-hide 50ms steps(1, end) both;
+}
+:root[data-bulk-transition="forward"]::view-transition-new(bulk-workspace) {
+    animation: bulk-page-reveal 50ms steps(1, end) both,
+        bulk-page-enter-up 150ms cubic-bezier(0.2, 0, 0, 1) 50ms both;
 }
 :root[data-bulk-transition="back"]::view-transition-new(bulk-workspace) {
     animation: bulk-page-reveal 50ms steps(1, end) both,

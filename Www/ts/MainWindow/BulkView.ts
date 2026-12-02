@@ -102,8 +102,12 @@ export class BulkView {
         /** 垂直瀑布流在 updateSize() 完成後呼叫的位置修正函數 */
         let _currentImageScrollCorrection: (() => void) | undefined;
         let _initialScrollCorrection: (() => void) | undefined;
+        /** 區分同頁重建，避免舊的非同步結果更新新列表。 */
+        let _pageLoadVersion = 0;
         /** 使用者捲動後，版面重排時用於維持視口位置的圖片及其頂端偏移 */
         let _viewportAnchor: { path: string, top: number } | undefined;
+        /** 重建列表時維持原本可見圖片，直到佔位載入完成或使用者捲動。 */
+        let _rebuildScrollAnchor: { element: HTMLElement, top: number } | undefined;
         /** 延後到捲動停止才掃描可見項目的計時器 */
         let _viewportAnchorTimer = 0;
         /** 下一次 updateSize() 完成後是否需要恢復視口錨點 */
@@ -517,11 +521,11 @@ export class BulkView {
          * 重新計算項目大小
          * @param donItem 項目，未傳入則全部重新計算
          */
-        function updateSize(donItem?: HTMLElement) {
+        function updateSize(donItem?: HTMLElement, immediately = false) {
 
             if (_isVisible === false) { return; }
 
-            _updateSizeThrottle.run = async () => {
+            const run = async () => {
 
                 if (_isVisible === false) { return; }
                 if (document.body.offsetWidth * window.devicePixelRatio < 200) { // 避免最小化視窗也觸發
@@ -690,9 +694,16 @@ export class BulkView {
                     _currentImageScrollCorrection?.();
                 }
                 restoreViewportAnchor();
+                restoreRebuildScrollAnchor();
                 if (_keepScrollAtBottom) {
                     _domBulkView.scrollTop = _domBulkView.scrollHeight;
                 }
+            };
+            if (immediately) {
+                _updateSizeThrottle.run = undefined;
+                void run().catch(error => console.error("[BulkView] 列表排版失敗。", error));
+            } else {
+                _updateSizeThrottle.run = run;
             }
         }
 
@@ -788,14 +799,10 @@ export class BulkView {
                     _arFile.unshift(_svgIndentation); // 插入到最前面
                 }
                 if (isReturningToSameFile) {
-                    requestAnimationFrame(() => {
-                        keepCurrentImageVisible(currentFilePath, _tempCurrentImageTop);
-                    });
+                    keepCurrentImageVisible(currentFilePath, _tempCurrentImageTop);
                 } else if (hasCurrentFile) {
                     if (currentPage === _pageNow) {
-                        requestAnimationFrame(() => {
-                            keepCurrentImageVisible(currentFilePath, 0);
-                        });
+                        keepCurrentImageVisible(currentFilePath, 0);
                     } else {
                         showPage(currentPage, currentFilePath, 0);
                     }
@@ -878,6 +885,15 @@ export class BulkView {
         ) {
 
             stopRowScrollAnimation();
+            _rebuildScrollAnchor = undefined;
+            let rebuildAnchor: { path: string, top: number } | undefined;
+            if (scrollTop !== undefined) {
+                _viewportAnchor = undefined;
+                saveViewportAnchor();
+                rebuildAnchor = _viewportAnchor;
+                _restoreViewportAnchorAfterLayout = false;
+            }
+            const pageLoadVersion = ++_pageLoadVersion;
             const scrollPositionRequestVersion = ++_scrollPositionRequestVersion;
             stopCurrentImageScrollObserver();
             _initialScrollCorrection = undefined;
@@ -889,34 +905,45 @@ export class BulkView {
             if (_pageNow >= pageMax) { _pageNow = pageMax; }
 
             updatePagination(); //更新分頁器
+            _keepScrollAtBottom = scrollToBottom;
 
+            // 在轉場更新回呼內先同步建立佔位，避免擷取到上一頁。
+            if (scrollTop === undefined) {
+                _domBulkView.scrollTop = 0; //捲動到最上面
+            } else {
+                // 清空列表時先維持內容高度，避免瀏覽器將 scrollTop 強制歸零。
+                _domBulkViewContent.style.minHeight = _domBulkViewContent.scrollHeight + "px";
+            }
+            disconnectAllItemResizeObservers();
+            _domBulkViewContent.innerHTML = "";
+
+            let temp = _pageNow + getDirPath();
+            let start = ((_pageNow - 1) * _imgMaxCount);
+            const placeholders = new Map<string, HTMLElement>();
+            for (const path of _arFile.slice(start, _pageNow * _imgMaxCount)) {
+                const placeholder = createPlaceholder(path);
+                placeholders.set(path, placeholder);
+                _domBulkViewContent.appendChild(placeholder);
+            }
+            if (rebuildAnchor) {
+                const element = placeholders.get(rebuildAnchor.path);
+                if (element) _rebuildScrollAnchor = { element, top: rebuildAnchor.top };
+            }
+            if (currentFilePath) {
+                _initialScrollCorrection = () => {
+                    if (scrollPositionRequestVersion === _scrollPositionRequestVersion && !_hasUserScrolled) {
+                        keepCurrentImageVisible(currentFilePath, targetTop);
+                    }
+                };
+            }
+            updateSize(undefined, true);
+            if (scrollTop !== undefined) {
+                _domBulkViewContent.style.minHeight = "";
+                if (_rebuildScrollAnchor) restoreRebuildScrollAnchor();
+                else _domBulkView.scrollTop = scrollTop;
+            }
             showPageThrottle.run = async () => {
-
-                if (scrollTop === undefined) {
-                    _domBulkView.scrollTop = 0; //捲動到最上面
-                } else {
-                    // 清空列表時先維持內容高度，避免瀏覽器將 scrollTop 強制歸零。
-                    _domBulkViewContent.style.minHeight = _domBulkViewContent.scrollHeight + "px";
-                }
-                disconnectAllItemResizeObservers();
-                _domBulkViewContent.innerHTML = "";
-
-                let temp = _pageNow + getDirPath();
-                let start = ((_pageNow - 1) * _imgMaxCount);
-                const placeholders = new Map<string, HTMLElement>();
-                for (const path of _arFile.slice(start, _pageNow * _imgMaxCount)) {
-                    const placeholder = createPlaceholder(path);
-                    placeholders.set(path, placeholder);
-                    _domBulkViewContent.appendChild(placeholder);
-                }
-                if (currentFilePath) {
-                    _initialScrollCorrection = () => {
-                        if (scrollPositionRequestVersion === _scrollPositionRequestVersion && !_hasUserScrolled) {
-                            keepCurrentImageVisible(currentFilePath, targetTop);
-                        }
-                    };
-                }
-                updateSize();
+                if (pageLoadVersion !== _pageLoadVersion) return;
                 while (true) { //每次都撈10筆
                     if (start >= _pageNow * _imgMaxCount) { break; }
                     let n = 10;
@@ -946,12 +973,13 @@ export class BulkView {
                                 // 已由 metadata 判定不需 materialize；直接使用通用 icon，
                                 // 不呼叫 entry-path，也不製造 highRiskEntryBlocked 例外。
                                 const blockedInfo = await createArchiveFallbackItemInfo(archiveItem);
+                                if (pageLoadVersion !== _pageLoadVersion) return;
                                 newItem(blockedInfo.displayFileInfo, blockedInfo.imageFileInfo, true, true, undefined, placeholders.get(logicalPath));
                                 continue;
                             }
                             try {
                                 const fileInfo2 = await M.fileLoad.resolveArchiveEntryFileInfo(archiveItem);
-                                if (temp !== _pageNow + getDirPath()) {
+                                if (pageLoadVersion !== _pageLoadVersion || temp !== _pageNow + getDirPath()) {
                                     return;
                                 }
                                 newItem(fileInfo2, fileInfo2, true, false, archiveItem.ref, placeholders.get(logicalPath));
@@ -963,10 +991,11 @@ export class BulkView {
                                     entryId: archiveItem.ref.entryId,
                                     error,
                                 });
-                                if (temp !== _pageNow + getDirPath()) {
+                                if (pageLoadVersion !== _pageLoadVersion || temp !== _pageNow + getDirPath()) {
                                     return;
                                 }
                                 const errorInfo = await createArchiveFallbackItemInfo(archiveItem);
+                                if (pageLoadVersion !== _pageLoadVersion) return;
                                 newItem(errorInfo.displayFileInfo, errorInfo.imageFileInfo, false, false, undefined, placeholders.get(logicalPath));
                             }
                         }
@@ -980,7 +1009,7 @@ export class BulkView {
                     }
                     catch (error) {
                         console.error("[BulkView] 檔案資訊讀取失敗。", error);
-                        if (temp !== _pageNow + getDirPath()) return;
+                        if (pageLoadVersion !== _pageLoadVersion || temp !== _pageNow + getDirPath()) return;
                         Toast.show(M.i18n.t("msg.fileReadFailed", { message: getExceptionMessage(error) }), 1000 * 3);
                         for (const placeholder of placeholders.values()) {
                             if (placeholder.dataset.ready !== "true" && placeholder.isConnected) {
@@ -998,7 +1027,7 @@ export class BulkView {
                         updateSize();
                         return;
                     }
-                    if (temp !== _pageNow + getDirPath()) { //已經載入其他資料夾，或是切換到其他頁
+                    if (pageLoadVersion !== _pageLoadVersion || temp !== _pageNow + getDirPath()) { //已經載入其他資料夾，或是切換到其他頁
                         return;
                     }
                     for (let j = 0; j < retAr.length; j++) {
@@ -1012,12 +1041,7 @@ export class BulkView {
                 _keepScrollAtBottom = scrollToBottom
                     && scrollPositionRequestVersion === _scrollPositionRequestVersion;
                 updateSize();
-                if (scrollTop !== undefined) {
-                    _domBulkViewContent.style.minHeight = "";
-                    _domBulkView.scrollTop = scrollTop;
-                }
-            }
-
+            };
         }
 
         /**
@@ -1074,8 +1098,23 @@ export class BulkView {
             });
         }
 
+        /** 恢復重建前的可見圖片；佔位較短時至少保留圖片的一部分在視口內。 */
+        function restoreRebuildScrollAnchor() {
+            const anchor = _rebuildScrollAnchor;
+            if (!anchor || !_isVisible || !anchor.element.isConnected) return;
+            const rect = anchor.element.getBoundingClientRect();
+            const panelRect = _domBulkView.getBoundingClientRect();
+            const visiblePart = Math.min(100, rect.height / 2);
+            const targetTop = Math.max(anchor.top, -rect.height + visiblePart);
+            _domBulkView.scrollTop += rect.top - panelRect.top - targetTop;
+            if (!_domBulkViewContent.querySelector('.bulkView-loading, .bulkView-item:not([data-initialized="true"]):not([data-failed="true"])')) {
+                _rebuildScrollAnchor = undefined;
+            }
+        }
+
         /** 使用者開始捲動後停止所有自動捲動修正 */
         function stopAutomaticScrollCorrection() {
+            _rebuildScrollAnchor = undefined;
             _hasUserScrolled = true;
             stopCurrentImageScrollObserver();
         }
@@ -1679,6 +1718,7 @@ export class BulkView {
             }
 
             const temp = _pageNow + getDirPath();
+            const pageLoadVersion = _pageLoadVersion;
             const size = Math.floor(_domBulkViewContent.offsetWidth / getColumns());
             const div = placeholder ?? createPlaceholder(itemPath);
             div.dataset.ready = "true";
@@ -1752,7 +1792,7 @@ export class BulkView {
                     }
                 }
 
-                if (temp !== _pageNow + getDirPath()) { // 已經載入其他資料夾，或是切換到其他頁
+                if (pageLoadVersion !== _pageLoadVersion || temp !== _pageNow + getDirPath()) { // 已經載入其他資料夾，或是切換到其他頁
                     return;
                 }
 
