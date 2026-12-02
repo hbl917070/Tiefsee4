@@ -362,7 +362,9 @@ public class WebWindow : FormNone {
         // 降低調整 webview 縮放頻率，可提升縮放視窗的流暢度
         AppScheduler.LoopRun(20, () => {
 
-            if (_isShow == false) { return; }
+            // 最小化時容器會縮成系統的圖示尺寸；保留 WebView 原有尺寸，
+            // 避免頁面重新排版及圖片重繪。還原後再依容器尺寸正常更新。
+            if (_isShow == false || WindowState == FormWindowState.Minimized) { return; }
 
             var w = panel.Width;
             var h = panel.Height;

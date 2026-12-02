@@ -112,12 +112,15 @@ class BaseWindow {
         const updatePhysicalInset = () => {
             if (disposed) { return; }
             const request = ++revision;
+            window.clearTimeout(timer);
+            // 最小化時原生 client 縮成圖示尺寸，不能拿來計算 WebView 的裁切。
+            // 遞增 revision 也會讓最小化前尚未完成的讀取結果失效。
+            if (this.windowState === "Minimized") { return; }
             const dpr = window.devicePixelRatio || 1;
             // 等待原生尺寸穩定期間採用保守值；這仍不是所有環境的保證。
             const fallbackPixels = 1 + Math.ceil(dpr);
             _domWindow.style.setProperty("--window-physical-inset-x", `${fallbackPixels / dpr}px`);
             _domWindow.style.setProperty("--window-physical-inset-y", `${fallbackPixels / dpr}px`);
-            window.clearTimeout(timer);
             const readSize = async (attempt: number) => {
                 if (disposed || request !== revision) { return; }
                 if (inFlight) { return; }
@@ -370,6 +373,8 @@ class BaseWindow {
 
     /** 視窗化或最大化時，標題列右邊的按鈕 */
     private updateWindowState() {
+        // 最小化不是新的版面狀態，保留還原前的最大化樣式。
+        if (this.windowState === "Minimized") { return; }
         if (this.windowState === "Maximized") {
             this.domWindow?.classList.add("maximized");
             this.btnNormal.style.display = "flex";
