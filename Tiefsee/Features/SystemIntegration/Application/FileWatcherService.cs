@@ -56,7 +56,22 @@ public class FileWatcherService {
             var toSubmit = new List<FileWatcherData>();
             foreach (var group in queue.GroupBy(item => item.FullPath)) {
                 var lastItem = group.Last();
-                if (lastItem.ChangeType == "deleted") {
+                if (lastItem.ChangeType == "renamed"
+                    && Path.GetExtension(lastItem.OldFullPath).Equals(".tmp", StringComparison.OrdinalIgnoreCase)
+                    && queue.Any(item => item.ChangeType == "renamed"
+                        && item.OldFullPath == lastItem.FullPath
+                        && Path.GetExtension(item.FullPath).Equals(".tmp", StringComparison.OrdinalIgnoreCase)
+                        && queue.Any(deleted => deleted.ChangeType == "deleted" && deleted.FullPath == item.FullPath))) {
+                    // 原檔移到暫存檔並刪除，另一個暫存檔移回原路徑，代表原檔被覆寫。
+                    toSubmit.Add(new FileWatcherData {
+                        Key = key,
+                        FullPath = lastItem.FullPath,
+                        OldFullPath = "",
+                        ChangeType = "changed",
+                        FileType = lastItem.FileType
+                    });
+                }
+                else if (lastItem.ChangeType == "deleted") {
                     // 最後一筆是 deleted，就只處理 deleted
                     toSubmit.Add(lastItem);
                 }
@@ -67,6 +82,10 @@ public class FileWatcherService {
                 else if (group.First().ChangeType == "created" && group.Skip(1).All(item => item.ChangeType == "changed")) {
                     // 第一筆是created，之後的每一筆都是changed，則只處理created
                     toSubmit.Add(group.First());
+                }
+                else if (group.First().ChangeType == "created" && group.Any(item => item.ChangeType == "deleted") && lastItem.ChangeType == "created") {
+                    // 新檔建立後被暫時刪除並重新建立，仍需通知前端新增。
+                    toSubmit.Add(lastItem);
                 }
                 else if (group.Count() > 1 && group.Any(item => item.ChangeType == "deleted") && lastItem.ChangeType == "created") {
                     // 先 deleted 後 created，則合併成 changed
