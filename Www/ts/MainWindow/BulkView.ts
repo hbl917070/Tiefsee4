@@ -197,7 +197,7 @@ export class BulkView {
         /** 取得焦點 */
         this.setFocus = () => {
             _domBulkViewContent.tabIndex = 0;
-            _domBulkViewContent.focus();
+            _domBulkViewContent.focus({ preventScroll: true });
         }
 
         initEvent();

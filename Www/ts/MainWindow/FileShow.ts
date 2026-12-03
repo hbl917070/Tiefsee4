@@ -317,6 +317,11 @@ export class FileShow {
                 _iframes.cherryMarkdown.loadNone();
             }
 
+            if (groupType === GroupType.bulkView && previousGroupType !== GroupType.bulkView) {
+                // 從 iframe 編輯器切換時，將鍵盤焦點交回大量瀏覽。
+                M.bulkView.setFocus();
+            }
+
         }
 
         /**
