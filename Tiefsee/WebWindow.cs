@@ -302,7 +302,6 @@ public class WebWindow : FormNone {
                 // 下面的參數據說可以提升啟動速度，但我體感沒有區別
                 "--disable-plugins", // 停用所有插件
                 "--disable-sync", // 停用 Google 帳號同步功能
-                "--disable-features=CalculateNativeWinOcclusion", // 禁用遮蔽計算。瀏覽器將不再偵測自己是否被擋住，無論視窗是否在最上層，都會持續以正常狀態運行
                 "--disable-background-networking", // 停用背景網路請求（如更新檢查、自動收集數據）
                 "--disable-default-apps", // 啟動時不加載預裝的預設應用程式
                 "--disable-component-update", // 停用組件（如翻譯、安全列表）的自動更新檢查
@@ -565,6 +564,9 @@ public class WebWindow : FormNone {
         };
 
         this.SizeChanged += (sender, e) => {
+            // 因為 WinForms 的 WebView2 控制項不會隨視窗最小化而暫停繪製
+            // 所以需要根據視窗狀態來控制 WebView 的可見性
+            _wv2.Visible = this.WindowState != FormWindowState.Minimized;
             string s = this.WindowState.ToString();
             RunJs($"baseWindow.onSizeChanged({this.Left},{this.Top},{this.Width},{this.Height},'{s}')");
 
