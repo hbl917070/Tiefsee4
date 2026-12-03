@@ -387,6 +387,10 @@ body[fullScreen="true"] {
         app-region: no-drag; //讓視窗不允許拖曳
     }
 
+    .window-titlebar .titlebar-toolbar {
+        min-width: 0; // 全螢幕只顯示退出按鈕，不需保留視窗控制按鈕的空間。
+    }
+
     //顯示「結束全螢幕」的按鈕
     .titlebar-toolbar-exitFullScreen {
         display: flex !important;
