@@ -250,6 +250,8 @@ export class Config {
             mainExifShowWidth: 150,
             /** 顯示的最大行數 */
             mainExifMaxLine: 20,
+            /** GPS 地圖來源 */
+            mainExifMapProvider: "google" as "google" | "openstreetmap" | "amap" | "none",
             /** A1111 models 路徑 */
             a1111Models: "",
             /** 寬度足夠時，橫向排列 */

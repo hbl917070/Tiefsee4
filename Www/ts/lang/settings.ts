@@ -1087,6 +1087,27 @@ export const sw = {
                 "ru": "Автоматически находить файлы с одинаковым именем, например dog.jpg, dog.txt и dog.preview.png.",
                 "ja": `同じファイル名のファイルを自動的に見つけます。<br> 例えば、"dog.jpg", "dog.txt", "dog.preview.png"`
             } satisfies LocalizedText),
+            mapProvider: ({
+                "zh-TW": "地圖來源",
+                "zh-CN": "地图来源",
+                "en": "Map provider",
+                "ru": "Картографический сервис",
+                "ja": "地図サービス",
+            } satisfies LocalizedText),
+            mapNone: ({
+                "zh-TW": "不顯示地圖",
+                "zh-CN": "不显示地图",
+                "en": "Do not display a map",
+                "ru": "Не показывать карту",
+                "ja": "地図を表示しない",
+            } satisfies LocalizedText),
+            gpsLocation: ({
+                "zh-TW": "GPS 位置",
+                "zh-CN": "GPS 位置",
+                "en": "GPS location",
+                "ru": "Местоположение GPS",
+                "ja": "GPS 位置",
+            } satisfies LocalizedText),
 
             civitaiResourcesEnabled: ({
                 "zh-TW": `顯示 Civitai Resources`,

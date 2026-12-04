@@ -17,6 +17,7 @@ export class MainExif {
 	public setHide;
 	public setItemWidth;
 	public setHorizontal;
+	public setMapProvider;
 	public updateVideoDuration: (duration: number) => void;
 	public updateFileWatcher;
 	public dragbar;
@@ -29,6 +30,7 @@ export class MainExif {
 		this.setHide = setHide;
 		this.setItemWidth = setItemWidth;
 		this.setHorizontal = setHorizontal;
+		this.setMapProvider = setMapProvider;
 		this.updateVideoDuration = updateVideoDuration;
 		this.updateFileWatcher = updateFileWatcher;
 
@@ -332,13 +334,17 @@ export class MainExif {
 			// 取得經緯度
 			let gpsLat = getItem(json.data, "GPS Latitude")?.value; // 緯度
 			let gpsLng = getItem(json.data, "GPS Longitude")?.value; // 經度
+			const gpsMapDatum = getItem(json.data, "GPS Map Datum")?.value.trim() ?? "";
 			if (gpsLat === `0° 0' 0"` && gpsLng === `0° 0' 0"`) { // 避免空白資料
 				gpsLat = undefined;
 				gpsLng = undefined;
 			}
-			let hasGPS = gpsLat !== undefined && gpsLng !== undefined;
+			let gpsLatitude = gpsLat === undefined ? undefined : parseGpsCoordinate(gpsLat, getItem(json.data, "GPS Latitude Ref")?.value);
+			let gpsLongitude = gpsLng === undefined ? undefined : parseGpsCoordinate(gpsLng, getItem(json.data, "GPS Longitude Ref")?.value);
+			if (gpsLatitude !== undefined && Math.abs(gpsLatitude) > 90) { gpsLatitude = undefined; }
+			let hasGPS = gpsLatitude !== undefined && gpsLongitude !== undefined;
 			if (hasGPS) { // 如果經緯度不是空，就新增「Map」欄位
-				json.data.push({ group: "GPS", name: "Map", value: `${gpsLat},${gpsLng}` });
+				json.data.push({ group: "GPS", name: "Map", value: `${gpsLatitude},${gpsLongitude}` });
 			}
 
 			let deferredFunc: (() => void)[] = []; // 最後才執行的函數
@@ -391,16 +397,17 @@ export class MainExif {
 				if (value === "") { continue; }
 
 				if (name === "Map") {
-
-					value = encodeURIComponent(value); // 移除可能破壞html的跳脫符號
-
-					const mapHtml = `
-						<div class="mainExifItem">
-							<div class="mainExifMap">
-								<iframe class="mainExifMapIframe" credentialless src="https://maps.google.com.tw/maps?q=${value}&z=16&output=embed"></iframe>
-							</div>
-						</div>`;
-					_domTabContentInfo.appendChild(Lib.newDom(mapHtml));
+					const mapDom = getItemDom({
+						name: M.i18n.t("sw.informationPanel.gpsLocation"),
+						value: formatGpsCoordinates(gpsLatitude!, gpsLongitude!),
+						copyText: `${gpsLatitude!.toFixed(6)}, ${gpsLongitude!.toFixed(6)}`,
+					});
+					mapDom.classList.add("mainExifGpsItem");
+					mapDom.dataset.latitude = gpsLatitude!.toString();
+					mapDom.dataset.longitude = gpsLongitude!.toString();
+					mapDom.dataset.gpsMapDatum = gpsMapDatum;
+					renderGpsMapContent(mapDom, gpsLatitude!, gpsLongitude!, M.config.settings.layout.mainExifMapProvider, gpsMapDatum);
+					_domTabContentInfo.appendChild(mapDom);
 
 				}
 				else if (name === "Frame Count") { // 總幀數
@@ -1947,6 +1954,123 @@ export class MainExif {
 			} else {
 				_domMainExif.classList.remove("mainExif--horizontal");
 			}
+		}
+
+		type GpsMapProvider = "google" | "openstreetmap" | "amap" | "none";
+
+		/** 將 EXIF 座標轉成十進位經緯度 */
+		function parseGpsCoordinate(value: string, reference?: string): number | undefined {
+			const parts = value.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+			if (parts === undefined || parts.length === 0) { return undefined; }
+
+			let coordinate = Math.abs(parts[0]);
+			if (parts.length > 1) { coordinate += parts[1] / 60; }
+			if (parts.length > 2) { coordinate += parts[2] / 3600; }
+			if (parts[0] < 0) { coordinate *= -1; }
+
+			const ref = reference?.trim().toUpperCase() ?? "";
+			if (ref.startsWith("S") || ref.startsWith("W")) { coordinate = -Math.abs(coordinate); }
+			return Number.isFinite(coordinate) && Math.abs(coordinate) <= 180 ? coordinate : undefined;
+		}
+
+		/** 格式化 GPS 座標供詳細資料面板顯示 */
+		function formatGpsCoordinates(latitude: number, longitude: number): string {
+			return `${Math.abs(latitude).toFixed(6)}° ${latitude < 0 ? "S" : "N"}, ${Math.abs(longitude).toFixed(6)}° ${longitude < 0 ? "W" : "E"}`;
+		}
+
+		/** EXIF 未指定 datum 時依常見 GPS 慣例視為 WGS-84；其他 datum 不用來定位地圖 */
+		function isGpsMapDatumSupported(datum: string): boolean {
+			const normalizedDatum = datum.toUpperCase().replace(/[^A-Z0-9]/g, "");
+			return normalizedDatum === "" || normalizedDatum === "WGS84" || normalizedDatum === "WGS1984";
+		}
+
+		/** 將 GPS 常用的 WGS-84 座標轉成高德使用的 GCJ-02 座標 */
+		function wgs84ToGcj02(latitude: number, longitude: number): { latitude: number, longitude: number } {
+			// 使用常見的 GCJ-02 轉換範圍矩形近似判斷；此矩形不是精確的國界多邊形。
+			if (longitude < 72.004 || longitude > 137.8347 || latitude < 0.8293 || latitude > 55.8271) {
+				return { latitude, longitude };
+			}
+
+			const pi = Math.PI;
+			const semiMajorAxis = 6378245.0;
+			const eccentricitySquared = 0.00669342162296594323;
+			const x = longitude - 105.0;
+			const y = latitude - 35.0;
+			let latitudeOffset = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+			latitudeOffset += (20.0 * Math.sin(6.0 * x * pi) + 20.0 * Math.sin(2.0 * x * pi)) * 2.0 / 3.0;
+			latitudeOffset += (20.0 * Math.sin(y * pi) + 40.0 * Math.sin(y / 3.0 * pi)) * 2.0 / 3.0;
+			latitudeOffset += (160.0 * Math.sin(y / 12.0 * pi) + 320 * Math.sin(y * pi / 30.0)) * 2.0 / 3.0;
+			let longitudeOffset = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+			longitudeOffset += (20.0 * Math.sin(6.0 * x * pi) + 20.0 * Math.sin(2.0 * x * pi)) * 2.0 / 3.0;
+			longitudeOffset += (20.0 * Math.sin(x * pi) + 40.0 * Math.sin(x / 3.0 * pi)) * 2.0 / 3.0;
+			longitudeOffset += (150.0 * Math.sin(x / 12.0 * pi) + 300.0 * Math.sin(x / 30.0 * pi)) * 2.0 / 3.0;
+
+			const latitudeRadians = latitude / 180.0 * pi;
+			const sinLatitude = Math.sin(latitudeRadians);
+			const magic = 1.0 - eccentricitySquared * sinLatitude * sinLatitude;
+			const sqrtMagic = Math.sqrt(magic);
+			latitudeOffset = latitudeOffset * 180.0 / ((semiMajorAxis * (1.0 - eccentricitySquared)) / (magic * sqrtMagic) * pi);
+			longitudeOffset = longitudeOffset * 180.0 / (semiMajorAxis / sqrtMagic * Math.cos(latitudeRadians) * pi);
+			return { latitude: latitude + latitudeOffset, longitude: longitude + longitudeOffset };
+		}
+
+		/** 取得指定地圖來源的嵌入網址 */
+		function getGpsMapUrl(latitude: number, longitude: number, provider: GpsMapProvider): string {
+			if (provider === "openstreetmap") {
+				const lat = latitude.toFixed(6);
+				const lon = longitude.toFixed(6);
+				const latDelta = 0.003;
+				const lonDelta = 0.005;
+				const bbox = [longitude - lonDelta, latitude - latDelta, longitude + lonDelta, latitude + latDelta]
+					.map(value => value.toFixed(6)).join(",");
+				return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat}%2C${lon}`;
+			}
+			if (provider === "amap") {
+				const amapCoordinates = wgs84ToGcj02(latitude, longitude);
+				return `https://www.amap.com/ssr/embed/place?lng=${amapCoordinates.longitude.toFixed(6)}&lat=${amapCoordinates.latitude.toFixed(6)}&zoom=16&platform=pc&src=tiefsee`;
+			}
+			const lat = latitude.toFixed(6);
+			const lon = longitude.toFixed(6);
+			return `https://maps.google.com.tw/maps?q=${lat}%2C${lon}&z=16&output=embed`;
+		}
+
+		/** 設定 GPS 地圖來源，同時更新目前顯示的地圖 */
+		function setMapProvider(provider: GpsMapProvider) {
+			const mapItems = _domTabContentInfo.querySelectorAll<HTMLElement>(".mainExifGpsItem");
+			mapItems.forEach(mapItem => {
+				const latitude = Number(mapItem.dataset.latitude);
+				const longitude = Number(mapItem.dataset.longitude);
+				if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+					renderGpsMapContent(mapItem, latitude, longitude, provider, mapItem.dataset.gpsMapDatum ?? "");
+				}
+			});
+		}
+
+		function renderGpsMapContent(mapItem: HTMLElement, latitude: number, longitude: number, provider: GpsMapProvider, datum: string) {
+			const content = mapItem.querySelector(".mainExifValue") as HTMLElement;
+
+			if (provider === "none" || !isGpsMapDatumSupported(datum)) {
+				const coordinates = formatGpsCoordinates(latitude, longitude);
+				mapItem.classList.remove("mainExifMapItem", "mainExifMapItem--map");
+				if (content.textContent !== coordinates) { content.textContent = coordinates; }
+				return;
+			}
+
+			const mapUrl = getGpsMapUrl(latitude, longitude, provider);
+			if (content.querySelector<HTMLIFrameElement>(".mainExifMapIframe")?.src === mapUrl) { return; }
+
+			mapItem.classList.add("mainExifMapItem", "mainExifMapItem--map");
+			content.replaceChildren();
+			const mapContainer = document.createElement("div");
+			mapContainer.className = "mainExifMap";
+			const mapIframe = document.createElement("iframe");
+			mapIframe.className = "mainExifMapIframe";
+			mapIframe.setAttribute("credentialless", "");
+			mapIframe.setAttribute("loading", "lazy");
+			mapIframe.title = M.i18n.t("sw.informationPanel.gpsLocation");
+			mapIframe.src = mapUrl;
+			mapContainer.appendChild(mapIframe);
+			content.appendChild(mapContainer);
 		}
 
 		/**

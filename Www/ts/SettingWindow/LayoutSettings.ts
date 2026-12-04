@@ -106,6 +106,19 @@ export function initInformationPanelSettings({ _config, getDom, appleSettingOfMa
         appleSettingOfMain();
     });
 
+    // 地圖來源
+    const select_mainExifMapProvider = getDom("#select-mainExifMapProvider") as HTMLSelectElement;
+    const mapProviderOptions = ["google", "openstreetmap", "amap", "none"];
+    // 如果目前設定的地圖來源不在選項中，預設為 google
+    if (!mapProviderOptions.includes(_config.settings.layout.mainExifMapProvider)) {
+        _config.settings.layout.mainExifMapProvider = "google";
+    }
+    select_mainExifMapProvider.value = _config.settings.layout.mainExifMapProvider;
+    select_mainExifMapProvider.addEventListener("change", () => {
+        _config.settings.layout.mainExifMapProvider = select_mainExifMapProvider.value as typeof _config.settings.layout.mainExifMapProvider;
+        appleSettingOfMain();
+    });
+
     // 顯示的最大行數(1~100)
     const text_mainExifMaxLine = getDom("#text-mainExifMaxLine") as HTMLInputElement;
     text_mainExifMaxLine.value = _config.settings["layout"]["mainExifMaxLine"] + "";

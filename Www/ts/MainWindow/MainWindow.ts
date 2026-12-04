@@ -591,11 +591,18 @@ export class MainWindow {
 
             // ----------------
 
-            // 如果點擊google map的超連結，就用瀏覽器打開
+            // 如果點擊地圖超連結，就用瀏覽器打開
             baseWindow.onNewWindowRequested = (url: string) => {
-                if (url.indexOf("https://maps.google.com/") === 0) {
-                    WV_RunApp.OpenUrl(url);
-                }
+				try {
+					const mapUrl = new URL(url);
+					if (mapUrl.protocol !== "https:") { return; }
+					const hostname = mapUrl.hostname.toLowerCase();
+					if (hostname === "maps.google.com" || hostname === "maps.google.com.tw" || hostname.endsWith(".google.com") ||
+						hostname === "openstreetmap.org" || hostname.endsWith(".openstreetmap.org") ||
+						hostname === "amap.com" || hostname.endsWith(".amap.com")) {
+						WV_RunApp.OpenUrl(mapUrl.href);
+					}
+				} catch { }
             }
 
             // 按下右鍵時
@@ -1047,6 +1054,7 @@ export class MainWindow {
             cssRoot.style.setProperty("--mainExifMaxLine", _config.settings.layout.mainExifMaxLine + ""); // 顯示的最大行數(1~1000)
             _mainExif.setHorizontal(_config.settings.layout.mainExifHorizontal); // 寬度足夠時，橫向排列
             _mainExif.setRelatedFilesEnabled(_config.settings.layout.relatedFilesEnabled); // 顯示相關檔案
+            _mainExif.setMapProvider(_config.settings.layout.mainExifMapProvider); // GPS 地圖來源
 
             // -----------
 
