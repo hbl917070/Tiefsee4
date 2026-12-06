@@ -16,6 +16,13 @@ namespace Tiefsee;
 /// </summary>
 public class FileMetadataService {
 
+    // 解析邏輯或主要解析套件更新後，讓舊版中繼資料 HTTP 快取失效。
+    public static readonly string CacheVersion = string.Join("-",
+        typeof(FileMetadataService).Module.ModuleVersionId,
+        typeof(ImageMetadataReader).Module.ModuleVersionId,
+        typeof(XmpCore.XmpMetaFactory).Module.ModuleVersionId,
+        typeof(MagickImage).Module.ModuleVersionId);
+
     // 快取
     private readonly LRUCache<string, FileMetadataResult> _lruGetMetadata = new(500);
 
@@ -25,7 +32,7 @@ public class FileMetadataService {
     public FileMetadataResult GetMetadata(string path, int maxLength) {
 
         // 如果存在快取，則直接回傳
-        string hash = FileTypeHelper.FileToHash(path);
+        string hash = FileTypeHelper.FileToHash(path) + ":" + maxLength.ToString(CultureInfo.InvariantCulture);
         var lruMetadata = _lruGetMetadata.Get(hash);
         if (lruMetadata != null) { return lruMetadata; }
 

@@ -250,7 +250,7 @@ public sealed class FileHttpEndpoints : HttpEndpointModuleBase {
             return;
         }
 
-        if (HeadersAdd304(d, path)) { return; }
+        if (HeadersAdd304(d, path, FileMetadataService.CacheVersion + "-" + maxLength)) { return; }
 
         var metadata = _fileMetadataService.GetMetadata(path, maxLength);
         await WriteJson(d, metadata);

@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -22,10 +23,14 @@ public abstract class HttpEndpointModuleBase {
     /// <summary>
     /// 回傳檔案快取相關的 headers，若瀏覽器已持有相同版本則直接回傳 304
     /// </summary>
-    protected bool HeadersAdd304(RequestData d, string path) {
+    protected bool HeadersAdd304(RequestData d, string path, string cacheVersion = null) {
         DateTime dt = new FileInfo(path).LastWriteTime;
         string lastModified = dt.ToString("ddd, dd MMM yyyy HH':'mm':'ss 'GMT'", new System.Globalization.CultureInfo("en-US"));
         string etag = dt.ToFileTimeUtc().ToString();
+        if (cacheVersion != null) {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(etag + "-" + cacheVersion));
+            etag = "\"" + Convert.ToHexString(hash.AsSpan(0, 16)) + "\"";
+        }
 
         d.context.Response.Headers.Add("Last-Modified", lastModified);
         d.context.Response.Headers.Add("ETag", etag);
