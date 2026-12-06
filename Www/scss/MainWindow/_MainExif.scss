@@ -405,6 +405,23 @@
         overflow: visible;
         -webkit-line-clamp: unset;
     }
+    .mainExifGpsWarning {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--color-white60);
+        font-size: 12px;
+        font-weight: normal;
+
+        svg {
+            flex: none;
+            width: 15px;
+            height: 15px;
+        }
+    }
+    .mainExifMapItem--map .mainExifGpsWarning {
+        margin-top: 6px;
+    }
     .mainExifMap {
         position: relative;
         width: 100%;

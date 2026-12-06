@@ -244,6 +244,10 @@ export class Lib {
         if (hex.indexOf("57 45 42 50 56 50 38") > 0) { // WEBPVP8
             return "webp";
         }
+        if (hex.startsWith("FF 0A ") ||
+                hex.startsWith("00 00 00 0C 4A 58 4C 20 0D 0A 87 0A ")) { // JPEG XL codestream / container
+            return "jxl";
+        }
         if (hex.indexOf("6D 69 6D 65 74 79 70 65 61 70 70 6C 69 63 61 74 69 6F 6E 2F 76 6E 64 2E 61 64 6F 62 65 2E 73 70 61 72 6B 6C 65 72 2E 70 72 6F 6A 65 63 74 2B 64 63 78 75 63 66 50 4B") > 0) {
             // mimetypeapplication/vnd.adobe.sparkler.projectdcxucfPK
             return "xd";

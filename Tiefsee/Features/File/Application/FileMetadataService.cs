@@ -1,5 +1,8 @@
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Formats.Xmp;
+using MetadataExtractor.IO;
+using ImageMagick;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -55,9 +58,13 @@ public class FileMetadataService {
         string ifd0H = "";
         bool hasNovelAiPrompt = false;
         IEnumerable<MetadataExtractor.Directory> directories;
+        string fileType = FileTypeHelper.GetFileType(path);
 
         try {
-            directories = MetadataExtractor.ImageMetadataReader.ReadMetadata(path);
+            // MetadataExtractor 尚不支援 JPEG XL；僅白名單格式使用 Magick 讀取 profile。
+            directories = fileType == "jxl"
+                ? ReadJxlMetadata(path)
+                : MetadataExtractor.ImageMetadataReader.ReadMetadata(path);
         }
         catch {
             directories = new List<MetadataExtractor.Directory>();
@@ -212,6 +219,11 @@ public class FileMetadataService {
             }
         }
 
+        // XMP 不使用整數 tag，須另外讀取；放在一般 EXIF 之後作為缺值的備用來源。
+        foreach (var xmp in directories.OfType<XmpDirectory>()) {
+            AddXmpCameraMetadata(metadata, xmp, maxLength);
+        }
+
         // 一般 PNG metadata 沒有 prompt 時，才檢查 NovelAI 的 alpha channel stealth metadata。
         // 此 fallback 保留在 metadata service 內，避免讓 FileInfo2、HeaderHex 與前端模型產生耦合。
         if (!hasNovelAiPrompt
@@ -239,7 +251,6 @@ public class FileMetadataService {
         }
 
         // 如果是影片，則另外讀取 Comment 資訊
-        string fileType = FileTypeHelper.GetFileType(path);
         if (fileType == "mp4" || fileType == "webm" || fileType == "avi" || fileType == "mkv") {
             string comment = null;
             Task.Run(async () => {
@@ -371,6 +382,147 @@ public class FileMetadataService {
 
         _lruGetMetadata.Add(hash, metadata);
         return metadata;
+    }
+
+    /// <summary>使用 Magick 讀取 JPEG XL profile，交給現有解析器處理。</summary>
+    private static IReadOnlyList<MetadataExtractor.Directory> ReadJxlMetadata(string path) {
+        var directories = new List<MetadataExtractor.Directory>();
+        using var image = new MagickImage();
+        image.Ping(path);
+
+        try {
+            byte[] exif = image.GetExifProfile()?.ToByteArray();
+            if (exif != null) {
+                // Magick 的 profile 可能以 Exif\0\0 開頭；ExifReader 從 TIFF 標頭讀起。
+                int offset = exif.Length >= 6 && exif[0] == 0x45 && exif[1] == 0x78 &&
+                    exif[2] == 0x69 && exif[3] == 0x66 && exif[4] == 0 && exif[5] == 0 ? 6 : 0;
+                directories.AddRange(new ExifReader().Extract(new ByteArrayReader(exif, offset, false), 0));
+            }
+        }
+        catch (Exception e) {
+            Debug.WriteLine("JPEG XL EXIF 解析錯誤: " + e.Message);
+        }
+        try {
+            byte[] xmp = image.GetXmpProfile()?.ToByteArray();
+            if (xmp != null) directories.Add(new XmpReader().Extract(xmp));
+        }
+        catch (Exception e) {
+            Debug.WriteLine("JPEG XL XMP 解析錯誤: " + e.Message);
+        }
+        return directories;
+    }
+
+    /// <summary>將常見 XMP 相機欄位轉為資訊面板使用的 EXIF 欄位。</summary>
+    private void AddXmpCameraMetadata(FileMetadataResult metadata, XmpDirectory directory, int maxLength) {
+        var properties = directory.GetXmpProperties();
+
+        string Read(params string[] keys) {
+            foreach (string key in keys) {
+                if (properties.TryGetValue(key, out string value) && !string.IsNullOrWhiteSpace(value) && value.Length <= maxLength)
+                    return value.Trim();
+            }
+            return null;
+        }
+        void Add(string name, string value) {
+            if (!string.IsNullOrWhiteSpace(value) && value.Length <= maxLength &&
+                !metadata.data.Any(item => item.name == name && !string.IsNullOrWhiteSpace(item.value))) {
+                metadata.data.Add(new FileMetadataItem { group = "XMP", name = name, value = value });
+            }
+        }
+        string Number(string value) {
+            if (value == null) return null;
+            string[] parts = value.Split('/');
+            if (parts.Length > 2 || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double number)) return null;
+            if (parts.Length == 2) {
+                if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double denominator) || denominator == 0) return null;
+                number /= denominator;
+            }
+            return double.IsFinite(number) ? number.ToString("0.##", CultureInfo.InvariantCulture) : null;
+        }
+        void AddExifEnum(string key, int tag) {
+            if (int.TryParse(Read(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) {
+                var exif = new ExifSubIfdDirectory();
+                exif.Set(tag, value);
+                Add(exif.GetTagName(tag), exif.GetDescription(tag));
+            }
+        }
+
+        Add("Make", Read("tiff:Make"));
+        Add("Model", Read("tiff:Model"));
+        Add("Lens Model", Read("exifEX:LensModel", "aux:Lens"));
+        string date = Read("exif:DateTimeOriginal");
+        // 部分 XMP 以 EXIF 慣例使用 yyyy:MM:dd，而非 ISO 日期的連字號。
+        if (date != null && date.Length >= 10 && date[4] == ':' && date[7] == ':')
+            date = date[..4] + "-" + date[5..7] + "-" + date[8..];
+        if (DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
+            Add("Date/Time Original", dateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        string fNumber = Number(Read("exif:FNumber"));
+        if (fNumber != null) Add("F-Number", "f/" + fNumber);
+        string exposure = Read("exif:ExposureTime");
+        if (Number(exposure) != null) Add("Exposure Time", ExposureTimeToString(exposure));
+        Add("ISO Speed Ratings", Read("exif:ISOSpeedRatings[1]"));
+        string bias = Read("exif:ExposureBiasValue");
+        if (Number(bias) != null) Add("Exposure Bias Value", ExposureBiasToString(bias));
+        string focalLength = Number(Read("exif:FocalLength"));
+        if (focalLength != null) Add("Focal Length", focalLength + " mm");
+        string focal35 = Number(Read("exif:FocalLengthIn35mmFilm"));
+        if (focal35 != null) Add("Focal Length 35", focal35 + " mm");
+        string aperture = Number(Read("exif:MaxApertureValue"));
+        if (aperture != null && double.TryParse(aperture, NumberStyles.Float, CultureInfo.InvariantCulture, out double apex))
+            Add("Max Aperture Value", "f/" + Math.Pow(2, apex / 2).ToString("0.##", CultureInfo.InvariantCulture));
+        if (int.TryParse(Read("exif:MeteringMode"), out int metering)) {
+            var exif = new ExifSubIfdDirectory();
+            exif.Set(ExifDirectoryBase.TagMeteringMode, metering);
+            Add("Metering Mode", exif.GetDescription(ExifDirectoryBase.TagMeteringMode));
+        }
+        // 使用與 EXIF 相同的描述器，讓 API 回傳的名稱與值保持一致。
+        AddExifEnum("exif:ExposureProgram", ExifDirectoryBase.TagExposureProgram);
+        AddExifEnum("exif:ExposureMode", ExifDirectoryBase.TagExposureMode);
+        AddExifEnum("exif:WhiteBalance", ExifDirectoryBase.TagWhiteBalanceMode);
+        AddExifEnum("exif:LightSource", ExifDirectoryBase.TagWhiteBalance);
+        AddExifEnum("exif:Contrast", ExifDirectoryBase.TagContrast);
+        AddExifEnum("exif:Saturation", ExifDirectoryBase.TagSaturation);
+        AddExifEnum("exif:Sharpness", ExifDirectoryBase.TagSharpness);
+        AddExifEnum("exif:SceneCaptureType", ExifDirectoryBase.TagSceneCaptureType);
+        AddExifEnum("exif:ColorSpace", ExifDirectoryBase.TagColorSpace);
+        Add("Exif Version", Read("exif:ExifVersion"));
+        string zoom = Number(Read("exif:DigitalZoomRatio"));
+        if (zoom != null) Add("Digital Zoom Ratio", zoom);
+        Add("Software", Read("tiff:Software"));
+
+        // XMP Flash 是結構化欄位；只有五個值齊全且有效時才還原 EXIF 位元欄位。
+        if (bool.TryParse(Read("exif:Flash/exif:Fired"), out bool fired) &&
+            bool.TryParse(Read("exif:Flash/exif:Function"), out bool function) &&
+            bool.TryParse(Read("exif:Flash/exif:RedEyeMode"), out bool redEye) &&
+            int.TryParse(Read("exif:Flash/exif:Return"), out int flashReturn) && flashReturn >= 0 && flashReturn <= 3 &&
+            int.TryParse(Read("exif:Flash/exif:Mode"), out int flashMode) && flashMode >= 0 && flashMode <= 3) {
+            int flash = (fired ? 1 : 0) | (flashReturn << 1) | (flashMode << 3) |
+                (function ? 32 : 0) | (redEye ? 64 : 0);
+            var exif = new ExifSubIfdDirectory();
+            exif.Set(ExifDirectoryBase.TagFlash, flash);
+            Add("Flash", flash.ToString(CultureInfo.InvariantCulture));
+            Add("Flash(text)", exif.GetDescription(ExifDirectoryBase.TagFlash));
+        }
+        else if (bool.TryParse(Read("exif:Flash/exif:Fired"), out bool firedOnly)) {
+            // 其他子欄位缺漏時，只呈現已知的觸發狀態，不推測閃光燈模式。
+            int flash = firedOnly ? 1 : 0;
+            var exif = new ExifSubIfdDirectory();
+            exif.Set(ExifDirectoryBase.TagFlash, flash);
+            Add("Flash", flash.ToString(CultureInfo.InvariantCulture));
+            Add("Flash(text)", exif.GetDescription(ExifDirectoryBase.TagFlash));
+        }
+        if (int.TryParse(Read("tiff:Orientation"), out int orientation) && orientation >= 1 && orientation <= 8)
+            Add("Orientation", OrientationToString(orientation));
+        // XMP GPS 是包含方向的單一文字欄位，和 EXIF GPS 不能逐欄混用。
+        const string exifNamespace = "http://ns.adobe.com/exif/1.0/";
+        try {
+            Add("XMP GPS Latitude", directory.XmpMeta.GetPropertyString(exifNamespace, "GPSLatitude"));
+            Add("XMP GPS Longitude", directory.XmpMeta.GetPropertyString(exifNamespace, "GPSLongitude"));
+            Add("XMP GPS Map Datum", directory.XmpMeta.GetPropertyString(exifNamespace, "GPSMapDatum"));
+        }
+        catch (Exception e) {
+            Debug.WriteLine("XMP GPS 解析錯誤: " + e.Message);
+        }
     }
 
     /// <summary>

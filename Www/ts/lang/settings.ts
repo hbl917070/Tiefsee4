@@ -1108,6 +1108,20 @@ export const sw = {
                 "ru": "Местоположение GPS",
                 "ja": "GPS 位置",
             } satisfies LocalizedText),
+            gpsApproximate: ({
+                "zh-TW": "位置可能有誤",
+                "zh-CN": "位置可能有误",
+                "en": "Location may be wrong",
+                "ru": "Возможна ошибка",
+                "ja": "位置が不正確な可能性あり",
+            } satisfies LocalizedText),
+            gpsApproximateDetail: ({
+                "zh-TW": "圖片中的 GPS 座標使用非標準格式，地圖位置為推測結果，可能有誤。",
+                "zh-CN": "图片中的 GPS 坐标使用非标准格式，地图位置为推测结果，可能有误。",
+                "en": "The image uses a non-standard GPS format. The map location is estimated and may be wrong.",
+                "ru": "GPS-координаты изображения имеют нестандартный формат. Положение на карте определено приблизительно и может быть неверным.",
+                "ja": "画像の GPS 座標は非標準形式です。地図上の位置は推定値であり、正確でない可能性があります。",
+            } satisfies LocalizedText),
 
             civitaiResourcesEnabled: ({
                 "zh-TW": `顯示 Civitai Resources`,

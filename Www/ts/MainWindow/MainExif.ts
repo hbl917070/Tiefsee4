@@ -334,7 +334,7 @@ export class MainExif {
 			// 取得經緯度
 			let gpsLat = getItem(json.data, "GPS Latitude")?.value; // 緯度
 			let gpsLng = getItem(json.data, "GPS Longitude")?.value; // 經度
-			const gpsMapDatum = getItem(json.data, "GPS Map Datum")?.value.trim() ?? "";
+			let gpsMapDatum = getItem(json.data, "GPS Map Datum")?.value.trim() ?? "";
 			if (gpsLat === `0° 0' 0"` && gpsLng === `0° 0' 0"`) { // 避免空白資料
 				gpsLat = undefined;
 				gpsLng = undefined;
@@ -342,6 +342,18 @@ export class MainExif {
 			let gpsLatitude = gpsLat === undefined ? undefined : parseGpsCoordinate(gpsLat, getItem(json.data, "GPS Latitude Ref")?.value);
 			let gpsLongitude = gpsLng === undefined ? undefined : parseGpsCoordinate(gpsLng, getItem(json.data, "GPS Longitude Ref")?.value);
 			if (gpsLatitude !== undefined && Math.abs(gpsLatitude) > 90) { gpsLatitude = undefined; }
+			let gpsApproximate = false;
+			// EXIF 是一組時才使用，避免把不同來源的緯度和經度拼在一起。
+			if (gpsLatitude === undefined || gpsLongitude === undefined) {
+				const xmpLat = getItem(json.data, "XMP GPS Latitude")?.value;
+				const xmpLng = getItem(json.data, "XMP GPS Longitude")?.value;
+				const lat = xmpLat === undefined ? undefined : parseXmpGpsCoordinate(xmpLat, "latitude");
+				const lng = xmpLng === undefined ? undefined : parseXmpGpsCoordinate(xmpLng, "longitude");
+				gpsLatitude = lat?.value;
+				gpsLongitude = lng?.value;
+				gpsApproximate = !!(lat?.approximate || lng?.approximate);
+				gpsMapDatum = getItem(json.data, "XMP GPS Map Datum")?.value.trim() ?? "";
+			}
 			let hasGPS = gpsLatitude !== undefined && gpsLongitude !== undefined;
 			if (hasGPS) { // 如果經緯度不是空，就新增「Map」欄位
 				json.data.push({ group: "GPS", name: "Map", value: `${gpsLatitude},${gpsLongitude}` });
@@ -399,6 +411,7 @@ export class MainExif {
 				if (name === "Map") {
 					const mapDom = getItemDom({
 						name: M.i18n.t("sw.informationPanel.gpsLocation"),
+						nameI18n: "sw.informationPanel.gpsLocation",
 						value: formatGpsCoordinates(gpsLatitude!, gpsLongitude!),
 						copyText: `${gpsLatitude!.toFixed(6)}, ${gpsLongitude!.toFixed(6)}`,
 					});
@@ -406,6 +419,7 @@ export class MainExif {
 					mapDom.dataset.latitude = gpsLatitude!.toString();
 					mapDom.dataset.longitude = gpsLongitude!.toString();
 					mapDom.dataset.gpsMapDatum = gpsMapDatum;
+					mapDom.dataset.gpsApproximate = String(gpsApproximate);
 					renderGpsMapContent(mapDom, gpsLatitude!, gpsLongitude!, M.config.settings.layout.mainExifMapProvider, gpsMapDatum);
 					_domTabContentInfo.appendChild(mapDom);
 
@@ -1958,6 +1972,40 @@ export class MainExif {
 
 		type GpsMapProvider = "google" | "openstreetmap" | "amap" | "none";
 
+		/** XMP 標準座標，以及常見的非標準有理數文字（比照 ExifTool）。 */
+		function parseXmpGpsCoordinate(value: string, axis: "latitude" | "longitude"): { value: number, approximate: boolean } | undefined {
+			const text = value.trim();
+			const limit = axis === "latitude" ? 90 : 180;
+			const direction = axis === "latitude" ? "NS" : "EW";
+			if (/^[+-]?\d+(?:\.\d+)?$/.test(text)) {
+				const coordinate = Number(text);
+				if (Number.isFinite(coordinate) && Math.abs(coordinate) <= limit)
+					return { value: coordinate, approximate: !/^[+-]/.test(text) };
+				return undefined;
+			}
+			const standard = text.match(/^([+-]?\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?(?:\s*,\s*(\d+(?:\.\d+)?))?\s*([NSEW])$/i);
+			if (standard && direction.includes(standard[4].toUpperCase())) {
+				const degrees = Number(standard[1]), minutes = Number(standard[2] ?? 0), seconds = Number(standard[3] ?? 0);
+				if (degrees < 0 || minutes >= 60 || seconds >= 60) { return undefined; }
+				let coordinate = degrees + minutes / 60 + seconds / 3600;
+				if (coordinate > limit) { return undefined; }
+				if (/[SW]/i.test(standard[4])) { coordinate = -coordinate; }
+				return { value: coordinate, approximate: false };
+			}
+			// 非標準的「度分秒各一個分數」：ExifTool 取前三個數字，缺方向時依正值推定 N/E。
+			if (!/^[+-]?\d+\/\d+\s+[+-]?\d+\/\d+\s+[+-]?\d+\/\d+\s*[NSEW]?$/i.test(text)) { return undefined; }
+			const suffix = text.match(/[NSEW]$/i)?.[0].toUpperCase();
+			if (suffix && !direction.includes(suffix)) { return undefined; }
+			const numbers = text.match(/[+-]?\d+/g)?.map(Number);
+			if (!numbers || numbers.length < 3) { return undefined; }
+			const [degrees, minutes, seconds] = numbers;
+			if (degrees < 0 || minutes < 0 || minutes >= 60 || seconds < 0 || seconds >= 60) { return undefined; }
+			let coordinate = degrees + minutes / 60 + seconds / 3600;
+			if (coordinate > limit) { return undefined; }
+			if (suffix === "S" || suffix === "W") { coordinate = -coordinate; }
+			return { value: coordinate, approximate: true };
+		}
+
 		/** 將 EXIF 座標轉成十進位經緯度 */
 		function parseGpsCoordinate(value: string, reference?: string): number | undefined {
 			const parts = value.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
@@ -2048,11 +2096,25 @@ export class MainExif {
 
 		function renderGpsMapContent(mapItem: HTMLElement, latitude: number, longitude: number, provider: GpsMapProvider, datum: string) {
 			const content = mapItem.querySelector(".mainExifValue") as HTMLElement;
+			const approximate = mapItem.dataset.gpsApproximate === "true";
+			function createWarning() {
+				const notice = Lib.newDom(`<div class="mainExifGpsWarning" tabindex="0" title="" aria-label="" i18n="sw.informationPanel.gpsApproximateDetail"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2Zm0 4v5.5m0 2.5v.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span i18n="sw.informationPanel.gpsApproximate"></span></div>`);
+				const detail = M.i18n.t("sw.informationPanel.gpsApproximateDetail");
+				notice.title = detail;
+				notice.setAttribute("aria-label", detail);
+				(notice.querySelector("span") as HTMLElement).textContent = M.i18n.t("sw.informationPanel.gpsApproximate");
+				return notice;
+			}
 
 			if (provider === "none" || !isGpsMapDatumSupported(datum)) {
-				const coordinates = formatGpsCoordinates(latitude, longitude);
 				mapItem.classList.remove("mainExifMapItem", "mainExifMapItem--map");
-				if (content.textContent !== coordinates) { content.textContent = coordinates; }
+				content.setAttribute("i18n", "");
+				if (approximate) {
+					content.replaceChildren(createWarning());
+				} else {
+					const coordinates = formatGpsCoordinates(latitude, longitude);
+					if (content.textContent !== coordinates) { content.textContent = coordinates; }
+				}
 				return;
 			}
 
@@ -2060,6 +2122,7 @@ export class MainExif {
 			if (content.querySelector<HTMLIFrameElement>(".mainExifMapIframe")?.src === mapUrl) { return; }
 
 			mapItem.classList.add("mainExifMapItem", "mainExifMapItem--map");
+			content.setAttribute("i18n", "");
 			content.replaceChildren();
 			const mapContainer = document.createElement("div");
 			mapContainer.className = "mainExifMap";
@@ -2068,9 +2131,13 @@ export class MainExif {
 			mapIframe.setAttribute("credentialless", "");
 			mapIframe.setAttribute("loading", "lazy");
 			mapIframe.title = M.i18n.t("sw.informationPanel.gpsLocation");
+			mapIframe.setAttribute("i18n", "sw.informationPanel.gpsLocation");
 			mapIframe.src = mapUrl;
 			mapContainer.appendChild(mapIframe);
 			content.appendChild(mapContainer);
+			if (approximate) {
+				content.appendChild(createWarning());
+			}
 		}
 
 		/**

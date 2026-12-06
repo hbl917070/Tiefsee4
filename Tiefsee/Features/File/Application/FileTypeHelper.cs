@@ -67,6 +67,10 @@ public class FileTypeHelper {
             if (hex.StartsWith("FF D8 FF")) {
                 return "jpg";
             }
+            else if (hex.StartsWith("FF 0A ") ||
+                hex.StartsWith("00 00 00 0C 4A 58 4C 20 0D 0A 87 0A ")) { // JPEG XL codestream / container
+                return "jxl";
+            }
             else if (hex.StartsWith("47 49 46 38")) { // GIF8
                 return "gif";
             }
