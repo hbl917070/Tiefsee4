@@ -1,0 +1,11 @@
+{
+  "1": { "class_type": "KSamplerAdvanced", "inputs": { "positive": ["11", 0], "negative": ["13", 0], "model": ["14", 0], "latent_image": ["15", 0], "noise_seed": 7, "steps": 20, "cfg": 5, "sampler_name": "euler", "scheduler": "normal" } },
+  "2": { "class_type": "KSamplerAdvanced", "inputs": { "positive": ["12", 0], "negative": ["13", 0], "model": ["14", 0], "latent_image": ["15", 0], "noise_seed": 8, "steps": 10, "cfg": 4, "sampler_name": "euler", "scheduler": "normal" } },
+  "11": { "class_type": "CLIPTextEncode", "inputs": { "text": "sky" } },
+  "12": { "class_type": "CLIPTextEncode", "inputs": { "text": "blue sky above a garden" } },
+  "13": { "class_type": "CLIPTextEncode", "inputs": { "text": "blur" } },
+  "14": { "class_type": "LoraLoader", "inputs": { "model": ["16", 0], "lora_name": "example.safetensors", "strength_model": 0.8, "strength_clip": 0.5 } },
+  "15": { "class_type": "EmptyLatentImage", "inputs": { "width": 768, "height": 1024 } },
+  "16": { "class_type": "CheckpointLoaderSimple", "inputs": { "ckpt_name": "model.safetensors" } },
+  "17": { "class_type": "CLIPTextEncode", "inputs": { "text": "unconnected text" } }
+}

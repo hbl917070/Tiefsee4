@@ -1,5 +1,18 @@
 # Tiefsee AI 自動化測試
 
+## 前端單元測試
+
+`Www/tests` 使用 Vitest 測試 TypeScript 邏輯，不需要啟動 Tiefsee 或建置前端。安裝 `Www` 的 npm 依賴後，在該目錄執行：
+
+```powershell
+npm test            # 執行一次
+npm run test:watch  # 持續監看並重跑
+```
+
+目前鎖定的 Vitest 5.1.2 支援 Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`，與下方 WebView 測試工具的最低版本需求不同。測試使用單一 worker 與 `--no-isolate` 以降低啟動成本，因此各測試檔共用執行環境；新增會修改全域狀態、計時器或 DOM 的測試時，應在測試後還原狀態，或為需要隔離的測試調整執行設定。
+
+`it.fails` 標記已知問題：目前預期斷言失敗；修復後須將其改為一般 `it`。Vitest 不執行 TypeScript 型別檢查，產品程式仍需依 `AGENTS.md` 執行 `tsc --noEmit`。測試檔位於產品 `tsconfig.json` 的檢查範圍之外。
+
 ## 測試方式
 
 使用專案內的 `tiefsee-webview` MCP server，透過 CDP 對 Debug WebView2 視窗送出真實滑鼠、滾輪及鍵盤輸入。工具依 Tiefsee 的 `windowId` 指定視窗，因此同時開多個視窗時不依賴分頁順序、桌面焦點或全局輸入。DOM 讀取只用來辨識控件和驗證狀態，不用 `element.click()`、DOM 修改或應用程式 API 代替使用者操作。
