@@ -38,13 +38,38 @@ describe("getComfyui：提示詞節點", () => {
         expect(result).toEqual([{ nodeTitle: "KSampler", sort: 10000 - expected.length, data: [{ title: "Prompt", text: expected }] }]);
     });
 
-    // 已知差異：實際樣本的 Multi Text Merge 設定空白分隔符，且有連到採樣節點；目前分隔符被忽略。
-    it.fails("Multi Text Merge 使用設定的分隔符", () => {
+    // 實際樣本的 Multi Text Merge 設定空白分隔符，且有連到採樣節點。
+    it("Multi Text Merge 使用設定的分隔符", () => {
         expect(parsePrompt({
             "1": { class_type: "Text", inputs: { text: "blue" } },
             "2": { class_type: "Text", inputs: { text: "sky" } },
             "3": { class_type: "Multi Text Merge", inputs: { delimiter: " ", s1: ["1", 0], s2: ["2", 0] } },
         }, "3")).toEqual([{ nodeTitle: "KSampler", sort: 9992, data: [{ title: "Prompt", text: "blue sky" }] }]);
+    });
+
+    // 上游節點固定按 s1～s6 而非 JSON 欄位順序串接，並忽略空值和未提供的輸入。
+    it("Multi Text Merge 依輸入編號排序並略過空值", () => {
+        expect(parsePrompt({
+            "1": { class_type: "Text", inputs: { text: "first" } },
+            "2": { class_type: "Text", inputs: { text: "" } },
+            "3": { class_type: "Multi Text Merge", inputs: { s6: "last", s3: ["2", 0], s2: "middle", s1: ["1", 0], s7: "ignored", delimiter: ", " } },
+        }, "3")).toEqual([{ nodeTitle: "KSampler", sort: 9981, data: [{ title: "Prompt", text: "first, middle, last" }] }]);
+    });
+
+    // 分隔符可由上游文字節點提供；字面上的反斜線 n 依上游規則轉為換行。
+    it("Multi Text Merge 解析連線分隔符與跳脫換行", () => {
+        expect(parsePrompt({
+            "1": { class_type: "PrimitiveStringMultiline", inputs: { value: "\\n" } },
+            "2": { class_type: "Multi Text Merge", inputs: { delimiter: ["1", 0], s1: "blue", s2: "sky" } },
+        }, "2")).toEqual([{ nodeTitle: "KSampler", sort: 9992, data: [{ title: "Prompt", text: "blue\nsky" }] }]);
+    });
+
+    // 分隔符明確設為空字串時直接串接；未連接的文字不應混入。
+    it("Multi Text Merge 支援空分隔符並忽略無關節點", () => {
+        expect(parsePrompt({
+            "1": { class_type: "Text", inputs: { text: "unconnected" } },
+            "2": { class_type: "Multi Text Merge", inputs: { delimiter: "", s1: "blue", s2: "sky" } },
+        }, "2")).toEqual([{ nodeTitle: "KSampler", sort: 9993, data: [{ title: "Prompt", text: "bluesky" }] }]);
     });
 
     // Switch 的布林值可由節點連接提供，應只讀取被選取的分支。

@@ -210,7 +210,16 @@ export function getComfyui(jsonStr: string) {
             return getConcatenatedPrompts("text", key, searchKeys);
         }
         else if (obj.class_type === "Multi Text Merge") {
-            return getConcatenatedPrompts("s", key, searchKeys);
+            // Hakkun 的 MultiTextMerge 固定依 s1～s6 排序，並將分隔符中的反斜線 n 轉成換行。
+            const delimiterKey = getItemKey(inputs.delimiter);
+            const delimiter = typeof inputs.delimiter === "string"
+                ? inputs.delimiter
+                : delimiterKey === key ? undefined : getPrompt(delimiterKey, ["value", "text", "string"]);
+            return getConcatenatedPrompts(
+                ["s1", "s2", "s3", "s4", "s5", "s6"], key, searchKeys,
+                (delimiter ?? "").replace(/\\n/g, "\n"),
+                { orderedKeys: true, literalValues: true }
+            );
         }
         else if (obj.class_type === "JoinStrings") {
             return getConcatenatedPrompts("string", key, searchKeys);
@@ -342,7 +351,10 @@ export function getComfyui(jsonStr: string) {
     /**
      * 取得需要串接字串的節點 。例如將 s1 s2 s3... 串接起來
      */
-    function getConcatenatedPrompts(inputPrefix: string | string[], key: string, searchKeys: string[], delimiter = "") {
+    function getConcatenatedPrompts(
+        inputPrefix: string | string[], key: string, searchKeys: string[], delimiter = "",
+        options: { orderedKeys?: boolean, literalValues?: boolean } = {}
+    ) {
         if (key === undefined) { return undefined; }
         const obj = _json[key];
         if (obj === undefined) { return undefined; }
@@ -356,17 +368,22 @@ export function getComfyui(jsonStr: string) {
         if (typeof inputPrefix === "string")
             inputKeys = Object.keys(inputs)
                 .filter(k => k.match(new RegExp(`^${inputPrefix}\\d+$`)));
+        else if (options.orderedKeys)
+            inputKeys = inputPrefix.filter(k => Object.prototype.hasOwnProperty.call(inputs, k));
         else
             inputKeys = Object.keys(inputs)
                 .filter(k => inputPrefix.some(p => k == p));
 
         for (const inputKey of inputKeys) {
-            const currentKey = getItemKey(inputs[inputKey]);
+            const value = inputs[inputKey];
+            const currentKey = getItemKey(value);
 
             // 避免循環參考
             if (currentKey === key) { continue; }
 
-            const prompt = getPrompt(currentKey, [...searchKeys, "value"]);
+            const prompt = options.literalValues && typeof value === "string"
+                ? value
+                : getPrompt(currentKey, [...searchKeys, "value"]);
             if (typeof prompt === "string" && prompt !== "") {
                 result.push(prompt);
             }
