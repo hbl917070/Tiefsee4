@@ -18,7 +18,7 @@ jobs:
         id: node-with-cache
         uses: magnetikonline/action-node-modules-cache@v1
         with:
-          node-version: 18.x
+          node-version: 24.x
           node-modules-path: Www/node_modules
           package-lock-path: Www/package-lock.json
 
@@ -40,7 +40,7 @@ jobs:
       - name: Gulp build Tiefsee
         run: |
           cd Www
-          gulp build
+          npx --no-install gulp build
 
       - name: Setup MSBuild Path
         uses: microsoft/setup-msbuild@v1.1

@@ -5,7 +5,6 @@ const ejs = require("gulp-ejs");
 const rename = require("gulp-rename");
 const gulpEsbuild = require("gulp-esbuild");
 const sass = require("gulp-sass")(require("sass"));
-const newer = require("gulp-newer");
 const { exec } = require("child_process");
 
 const output = "./../Output/Www";
@@ -143,13 +142,14 @@ gulp.task("ts", async () => {
 });
 
 // 把檔案複製到開發資料夾。 (有非 ts、scss、ejs 的資源需要複製到開發資料夾時使用
-gulp.task("copy-files", () => {
+gulp.task("copy-files", async () => {
+    const { default: changed } = await import("gulp-changed");
     return Promise.all([
 
         new Promise((resolve, reject) => {
             gulp.src([
                 "./**/**",
-                "!./scss/**", "!./ts/**", "!./ejs/**",
+                "!./scss/**", "!./ts/**", "!./ejs/**", "!./tests/**",
                 "!./img/fluent/**", "!./img/fluent-overrides/**",
                 "!./rust/**",
                 "!./node_modules/**",
@@ -159,7 +159,11 @@ gulp.task("copy-files", () => {
                 encoding: false,
                 buffer: true
             })
-                .pipe(newer(output))
+                .pipe(changed(output, {
+                    // 與原本的 gulp-newer 一樣比較完整修改時間，避免同一秒內的變更被忽略。
+                    hasChanged: async (source, targetPath) =>
+                        source.stat.mtimeMs > (await fs.promises.stat(targetPath)).mtimeMs ? source : undefined,
+                }))
                 .pipe(gulp.dest(output))
                 .on("end", resolve)
                 .on("error", reject);
