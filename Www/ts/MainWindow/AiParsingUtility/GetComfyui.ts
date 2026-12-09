@@ -257,7 +257,67 @@ export function getComfyui(jsonStr: string) {
             return getConcatenatedPrompts("string_", key, searchKeys);
         }
         else if (obj.class_type === "StringConcatenate") {
-            return getConcatenatedPrompts(["string_a", "string_b"], key, searchKeys);
+            const readText = (value: any) => {
+                if (typeof value === "string") { return value; }
+                const target = getItemKey(value);
+                return target === key ? undefined : getPrompt(target, [...searchKeys, "value"]);
+            };
+            const a = readText(inputs.string_a);
+            const b = readText(inputs.string_b);
+            const delimiter = readText(inputs.delimiter ?? "");
+            if (a === undefined || b === undefined || delimiter === undefined) { return undefined; }
+            return [a, b].join(delimiter);
+        }
+
+        // LoraManager 儲存了可供顯示的觸發詞及各項開關狀態。
+        else if (obj.class_type === "TriggerWord Toggle (LoraManager)") {
+            const unwrap = (value: any) => value && typeof value === "object" && !Array.isArray(value) && "__value__" in value ? value.__value__ : value;
+            const original = unwrap(inputs.orinalMessage);
+            let text = typeof original === "string" ? original : "";
+            let override = unwrap(inputs.trigger_words);
+            if (Array.isArray(override)) {
+                const link = resolveSwitch(override);
+                const node = _json[getItemKey(link)];
+                if (Array.isArray(link) && link[1] === 0 && ["PrimitiveString", "PrimitiveStringMultiline"].includes(node?.class_type)) {
+                    override = node.inputs?.value;
+                } else { override = typeof link === "string" ? link : undefined; }
+            }
+            const words = (value: string) => new Set(value.split(/,+/).map(word => word.trim()).filter(Boolean));
+            if (typeof override === "string" && override) {
+                const a = words(override), b = words(text);
+                if (a.size !== b.size || [...a].some(word => !b.has(word))) { return override; }
+            }
+            let items = unwrap(inputs.toggle_trigger_words);
+            if (!items || (Array.isArray(items) && items.length === 0)) { return text; }
+            if (typeof items === "string") {
+                try { items = JSON.parse(items); } catch { return text; }
+            }
+            if (!Array.isArray(items)) {
+                return text.split(inputs.group_mode ? /,{2,}/ : /,/).map(part => part.trim()).filter(Boolean).join(", ");
+            }
+            const parse = (item: any) => {
+                let value = typeof item?.text === "string" ? item.text.trim() : "";
+                let strength = item?.strength;
+                const match = /^\((.+):([\d.]+)\)$/.exec(value);
+                if (match) { value = match[1].trim(); if (strength == null) { strength = Number(match[2]); } }
+                return { text: value, active: !!item?.active, strength };
+            };
+            const format = (value: string, strength: any) => inputs.allow_strength_adjustment && typeof strength === "number" && Number.isFinite(strength)
+                ? `(${value}:${strength.toFixed(2)})` : value;
+            const grouped = !!inputs.group_mode && items.some((item: any) => Array.isArray(item?.items));
+            const values: string[] = [];
+            for (const item of items) {
+                const parsed = parse(item);
+                if (!parsed.active || !parsed.text) { continue; }
+                if (grouped && Array.isArray(item.items)) {
+                    const children = item.items.map(parse).filter((child: any) => child.active && child.text).map((child: any) => child.text);
+                    if (children.length === 0) { continue; }
+                    values.push(format(children.join(", "), parsed.strength));
+                } else if (inputs.group_mode && !inputs.allow_strength_adjustment && !grouped) {
+                    values.push(item.text.trim());
+                } else { values.push(format(parsed.text, parsed.strength)); }
+            }
+            return values.join(", ");
         }
 
         // 通常用於將 負面提示詞 清空
