@@ -83,10 +83,26 @@ export function getComfyui(jsonStr: string) {
         return item[0];
     }
 
+    /** 解析 Switch 所選的連線或直接值，保留選中連線的輸出端口。 */
+    function resolveSwitch(value: any, seen = new Set<string>()): any {
+        while (Array.isArray(value)) {
+            const key = getItemKey(value);
+            const node = _json[key];
+            if (node?.class_type !== "ComfySwitchNode") { return value; }
+            if (value[1] !== 0 || seen.has(key)) { return undefined; }
+            seen.add(key);
+            const selected = getBooleanValue(node.inputs?.switch, seen);
+            if (selected === undefined) { return undefined; }
+            value = selected ? node.inputs?.on_true : node.inputs?.on_false;
+        }
+        return value;
+    }
+
     /**
      * 取得布林值輸入。ComfySwitchNode 的 switch 通常會連到 PrimitiveBoolean 的 value。
      */
-    function getBooleanValue(value: any): boolean | undefined {
+    function getBooleanValue(value: any, seen = new Set<string>()): boolean | undefined {
+        value = resolveSwitch(value, seen);
         if (typeof value === "boolean") { return value; }
 
         if (typeof value === "string") {
@@ -98,9 +114,11 @@ export function getComfyui(jsonStr: string) {
 
         const key = getItemKey(value);
         if (key === undefined) { return undefined; }
+        if (seen.has(key)) { return undefined; }
+        seen.add(key);
 
         const obj = _json[key];
-        return getBooleanValue(obj?.inputs?.value);
+        return getBooleanValue(obj?.inputs?.value, seen);
     }
 
     /**
@@ -182,6 +200,12 @@ export function getComfyui(jsonStr: string) {
      */
     function getPrompt(key: string, searchKeys: string[], allowNumber = false): string | undefined {
         if (key === undefined) { return undefined; }
+        const resolved = resolveSwitch([key, 0]);
+        if (!Array.isArray(resolved)) {
+            if (typeof resolved === "string" || (allowNumber && typeof resolved === "number")) { return resolved.toString(); }
+            return undefined;
+        }
+        key = getItemKey(resolved);
         const obj = _json[key];
         if (obj === undefined) { return undefined; }
         const inputs = obj.inputs;
@@ -236,28 +260,14 @@ export function getComfyui(jsonStr: string) {
             return getConcatenatedPrompts(["string_a", "string_b"], key, searchKeys);
         }
 
-        // switch 節點
-        else if (obj.class_type === "ComfySwitchNode") {
-            const switchValue = getBooleanValue(inputs.switch);
-            if (switchValue === undefined) { return undefined; }
-
-            const selectedInput = switchValue ? inputs.on_true : inputs.on_false;
-            const targetKey = getItemKey(selectedInput);
-            if (targetKey !== undefined) {
-                return getPrompt(targetKey, searchKeys, allowNumber);
-            }
-
-            // 未連接節點時，分支值可能直接存在輸入中。
-            if (typeof selectedInput === "string") { return selectedInput; }
-            if (allowNumber && typeof selectedInput === "number") {
-                return toFixedPrecision(selectedInput).toString();
-            }
-            return undefined;
-        }
-
         // 通常用於將 負面提示詞 清空
         else if (obj.class_type === "ConditioningZeroOut") {
             return "";
+        }
+
+        // TextGenerate 的執行結果無法由輸入文字還原。
+        else if (obj.class_type === "TextGenerate") {
+            return undefined;
         }
 
         // 需要單獨處理的節點
@@ -311,8 +321,12 @@ export function getComfyui(jsonStr: string) {
     /**
      * 取得 寬度與高度
      */
-    function getSize(key: string) {
+    function getSize(key: string, seen = new Set<string>()): string | undefined {
         if (key === undefined) { return undefined; }
+        key = getItemKey(resolveSwitch([key, 0]));
+        if (key === undefined) { return undefined; }
+        if (seen.has(key)) { return undefined; }
+        seen.add(key);
         let obj = _json[key];
         if (obj === undefined) { return undefined; }
         let inputs = obj.inputs;
@@ -347,14 +361,42 @@ export function getComfyui(jsonStr: string) {
         let height = inputs.height || inputs.empty_latent_height;
         if (width === undefined || height === undefined) { return undefined; }
 
-        if (typeof width === "string" || typeof width === "number") {
-            return `${width} x ${height}`;
+        // ResolutionSelector 的兩個輸出分別代表寬與高，須保留連線的輸出端口。
+        function resolveDimension(value: any, visited = new Set<string>()): number | string | undefined {
+            value = resolveSwitch(value, visited);
+            if (typeof value === "number" || typeof value === "string") { return value; }
+            const nodeKey = getItemKey(value);
+            if (typeof nodeKey !== "string" || visited.has(nodeKey)) { return undefined; }
+            visited.add(nodeKey);
+            const node = _json[nodeKey];
+            if (node?.class_type !== "ResolutionSelector" || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
+            const params = node.inputs;
+            const ratio = typeof params?.aspect_ratio === "string" ? /^(\d+):(\d+)(?:\s+\([^)]*\))?$/.exec(params.aspect_ratio) : null;
+            const mp = params?.megapixels;
+            const multiple = params?.multiple;
+            if (!ratio || typeof mp !== "number" || !Number.isFinite(mp) || mp <= 0 || !Number.isSafeInteger(multiple) || multiple <= 0) { return undefined; }
+            const rw = Number(ratio[1]);
+            const rh = Number(ratio[2]);
+            if (!Number.isSafeInteger(rw) || !Number.isSafeInteger(rh) || rw <= 0 || rh <= 0) { return undefined; }
+            const scale = Math.sqrt(mp * 1024 * 1024 / (rw * rh));
+            const units = (value[1] === 0 ? rw : rh) * scale / multiple;
+            const floor = Math.floor(units);
+            return (units - floor === 0.5 ? floor + floor % 2 : Math.round(units)) * multiple;
         }
+        const resolvedWidth = resolveDimension(width);
+        const resolvedHeight = resolveDimension(height);
+        if (resolvedWidth !== undefined && resolvedHeight !== undefined) { return `${resolvedWidth} x ${resolvedHeight}`; }
+
+        // 已知解析不了的連線不能顯示成節點 ID，也不可改讀未選取的分支。
+        if ([width, height].some(value => {
+            const node = _json[getItemKey(value)];
+            return node?.class_type === "ResolutionSelector" || node?.class_type === "ComfySwitchNode";
+        })) { return undefined; }
 
         // 如果沒有找到，則取得新的 key 來遞迴
         let newKey = getUnknownKey(inputs, []);
         if (newKey !== undefined) {
-            return getSize(newKey)
+            return getSize(newKey, seen)
         }
 
         return undefined;
@@ -756,6 +798,8 @@ export function getComfyui(jsonStr: string) {
     function getMossValue(value: any): string | number | boolean | undefined {
         const seen = new Set<string>();
         while (Array.isArray(value)) {
+            value = resolveSwitch(value, seen);
+            if (!Array.isArray(value)) { break; }
             const key = getItemKey(value);
             if (typeof key !== "string" || value[1] !== 0 || seen.has(key)) { return undefined; }
             seen.add(key);
@@ -768,7 +812,7 @@ export function getComfyui(jsonStr: string) {
 
     function getMossTurbo(inputs: any): { state: "on" | "off" | "unknown", inputs?: any, strength?: number } {
         if (inputs.turbo === undefined) { return { state: "off" }; }
-        const link = inputs.turbo;
+        const link = resolveSwitch(inputs.turbo);
         const turbo = _json[getItemKey(link)];
         if (!Array.isArray(link) || link[1] !== 0 || turbo?.class_type !== "HaDeSMossTurbo" || !turbo.inputs) { return { state: "unknown" }; }
         const enabled = turbo.inputs.enabled === undefined ? true : getMossValue(turbo.inputs.enabled);
@@ -783,14 +827,16 @@ export function getComfyui(jsonStr: string) {
         if (classType !== "HaDeSMossKSampler") { return; }
         const turbo = getMossTurbo(inputs);
         const samplingInputs = turbo.state === "on" ? turbo.inputs : turbo.state === "off" ? inputs : undefined;
-        const positive = _json[getItemKey(inputs.positive)];
-        const negative = _json[getItemKey(inputs.negative)];
+        const positiveLink = resolveSwitch(inputs.positive);
+        const negativeLink = resolveSwitch(inputs.negative);
+        const positive = _json[getItemKey(positiveLink)];
+        const negative = _json[getItemKey(negativeLink)];
         let prompt: string | undefined;
         let promptIdea: string | undefined;
         let style: string | undefined;
         if (positive?.class_type === "HaDeSMossPromptEnhancer") {
             const pi = positive.inputs;
-            if (inputs.positive[1] === 0 && pi) {
+            if (positiveLink[1] === 0 && pi) {
                 const idea = getMossValue(pi.idea);
                 const selectedStyle = pi.style === undefined ? "off" : getMossValue(pi.style);
                 if (typeof selectedStyle === "string" && selectedStyle !== "off") { style = selectedStyle; }
@@ -803,7 +849,7 @@ export function getComfyui(jsonStr: string) {
         let negativePrompt: string | undefined;
         if (negative?.class_type === "HaDeSMossPromptEnhancer") {
             const value = negative.inputs?.negative;
-            if (inputs.negative[1] === 1 && typeof value === "string") { negativePrompt = value.trim() || "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"; }
+            if (negativeLink[1] === 1 && typeof value === "string") { negativePrompt = value.trim() || "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"; }
         } else { negativePrompt = getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys); }
         retPush(classType, [
             { title: "Prompt", text: prompt },
@@ -1176,7 +1222,7 @@ export function getComfyui(jsonStr: string) {
         // Turbo 只在採樣器連線且啟用、有強度時才會載入。
         else if (classType === "HaDeSMossTurbo") {
             const used = _arKey.some(key => _json[key]?.class_type === "HaDeSMossKSampler"
-                && _json[getItemKey(_json[key].inputs?.turbo)] === item && getMossTurbo(_json[key].inputs).state === "on");
+                && _json[getItemKey(resolveSwitch(_json[key].inputs?.turbo))] === item && getMossTurbo(_json[key].inputs).state === "on");
             const name = getMossValue(intputs.lora_name);
             const strength = getMossValue(intputs.strength);
             if (!used || typeof name !== "string" || typeof strength !== "number") { return; }
