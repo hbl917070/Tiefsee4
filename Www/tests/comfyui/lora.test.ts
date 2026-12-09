@@ -32,6 +32,20 @@ describe("getComfyui：LoRA 節點", () => {
         expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [{ title: "style", text: "Strength: 0.5,\nClip Strength: 0.8" }] }]);
     });
 
+    // 圖片中 LoraManager 直接儲存陣列及字串權重，停用項目不應顯示。
+    it("解析 LoraManager 的陣列格式及預設 CLIP 權重", () => {
+        const graph = { "1": { class_type: "Lora Loader (LoraManager)", inputs: { loras: [
+            { name: "portrait", active: true, strength: "0.80", clipStrength: "0.80" },
+            { name: "detail", active: true, strength: "0.50" },
+            { name: "disabled", active: false, strength: "1.00", clipStrength: "1.00" },
+            null,
+        ] } } };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [
+            { title: "portrait", text: "Strength: 0.80,\nClip Strength: 0.80" },
+            { title: "detail", text: "Strength: 0.50,\nClip Strength: 0.50" },
+        ] }]);
+    });
+
     // easy loraStack 明確關閉時不輸出，即使節點仍保留已設定的 LoRA。
     it("略過已關閉的 easy loraStack", () => {
         const graph = { "1": { class_type: "easy loraStack", inputs: { toggle: false, lora_1_name: "style", lora_1_strength: 1, lora_1_model_strength: 1, lora_1_clip_strength: 1 } } };

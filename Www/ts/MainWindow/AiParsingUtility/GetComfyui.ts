@@ -1067,14 +1067,13 @@ export function getComfyui(jsonStr: string) {
             */
 
             const loras = intputs["loras"];
-            if (loras === undefined) { return; }
-            const values = loras.__value__;
-            if (values === undefined || !Array.isArray(values)) { return; }
+            const values = Array.isArray(loras) ? loras : loras?.__value__;
+            if (!Array.isArray(values)) { return; }
             values.forEach((lora: any) => {
-                if (lora.active === true && lora.name !== "None") {
+                if (lora?.active === true && typeof lora.name === "string" && lora.name !== "None") {
                     let jsonFormat = Lib.stringifyWithNewlines({
                         "Strength": toFixedPrecision(lora.strength),
-                        "Clip Strength": toFixedPrecision(lora.clipStrength)
+                        "Clip Strength": toFixedPrecision(lora.clipStrength ?? lora.strength)
                     }, true, true);
                     arLora.push({ title: lora.name, text: jsonFormat });
                 }
