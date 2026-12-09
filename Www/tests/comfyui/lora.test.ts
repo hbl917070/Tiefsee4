@@ -2,6 +2,42 @@ import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
 describe("getComfyui：LoRA 節點", () => {
+    // UltimateLoraLoader 將啟用狀態及獨立權重放在 JSON 字串，未連接 CLIP 時不套用其權重。
+    it("解析 UltimateLoraLoader 的啟用項目及模型權重", () => {
+        const graph = { "1": { class_type: "UltimateLoraLoader", inputs: { loras_data: JSON.stringify([
+            { lora: "style.safetensors", enabled: true, strengthModel: 0.1 + 0.2, strengthClip: 1 },
+            { lora: "off.safetensors", enabled: false, strengthModel: 1 },
+            { lora: "zero.safetensors", enabled: true, strengthModel: 0, strengthClip: 1 },
+            { lora: "default.safetensors" },
+        ]) } } };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [
+            { title: "style.safetensors", text: "Model Strength: 0.3" },
+            { title: "default.safetensors", text: "Model Strength: 1" },
+        ] }]);
+    });
+
+    // CLIP 已連接時保留兩種權重；只有兩種權重都為零才跳過。
+    it("解析 UltimateLoraLoader 已連接的 CLIP 權重及舊格式", () => {
+        const graph = { "1": { class_type: "UltimateLoraLoader", inputs: { clip: ["2", 1], loras_data: JSON.stringify([
+            { lora: "clip.safetensors", strengthModel: 0, strengthClip: 0.7 },
+            { lora: "legacy.safetensors", strength: -0.5 },
+            { lora: "zero.safetensors", strengthModel: 0, strengthClip: 0 },
+        ]) } } };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [
+            { title: "clip.safetensors", text: "Model Strength: 0,\nClip Strength: 0.7" },
+            { title: "legacy.safetensors", text: "Model Strength: -0.5,\nClip Strength: -0.5" },
+        ] }]);
+    });
+
+    // 不完整或無效的 JSON 不應中斷其他 LoRA 的解析。
+    it("略過損壞的 UltimateLoraLoader 資料", () => {
+        const graph = {
+            "1": { class_type: "UltimateLoraLoader", inputs: { loras_data: "{" } },
+            "2": { class_type: "LoraLoaderModelOnly", inputs: { lora_name: "valid.safetensors", strength_model: 1 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [{ title: "valid.safetensors", text: "Model Strength: 1" }] }]);
+    });
+
     // 一般 LoRA 節點應顯示非零權重，並去除浮點運算造成的多餘位數。
     it("格式化一般 LoRA 權重", () => {
         const graph = { "1": { class_type: "LoraLoader", inputs: { lora_name: "example.safetensors", strength_model: 0.1 + 0.2, strength_clip: 0 } } };

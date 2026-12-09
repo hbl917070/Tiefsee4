@@ -1235,6 +1235,29 @@ export function getComfyui(jsonStr: string) {
 
         }
 
+        // UltimateLoraLoader 的各項 LoRA 存在 loras_data JSON 字串中。
+        else if (classType === "UltimateLoraLoader") {
+            if (typeof intputs.loras_data !== "string") { return; }
+            let entries: any;
+            try { entries = JSON.parse(intputs.loras_data); } catch { return; }
+            if (!Array.isArray(entries)) { return; }
+            const hasClip = getItemKey(intputs.clip) !== undefined;
+            const readStrength = (value: any): number | undefined => {
+                if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) { return undefined; }
+                const number = Number(value);
+                return Number.isFinite(number) ? number : undefined;
+            };
+            for (const entry of entries) {
+                if (!entry || typeof entry !== "object" || entry.enabled === false || typeof entry.lora !== "string" || !entry.lora) { continue; }
+                const model = readStrength(entry.strengthModel ?? entry.strength ?? 1);
+                const clip = hasClip ? readStrength(entry.strengthClip ?? entry.strength ?? 1) : 0;
+                if (model === undefined || clip === undefined || (model === 0 && clip === 0)) { continue; }
+                const strengths: { [key: string]: number } = { "Model Strength": toFixedPrecision(model) };
+                if (hasClip) { strengths["Clip Strength"] = toFixedPrecision(clip); }
+                arLora.push({ title: entry.lora, text: Lib.stringifyWithNewlines(strengths, true, true) });
+            }
+        }
+
         // 讀取 Lora Loader (LoraManager)
         else if (classType === "Lora Loader (LoraManager)") {
             /*
