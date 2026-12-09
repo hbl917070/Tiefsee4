@@ -318,6 +318,27 @@ export function getComfyui(jsonStr: string) {
         let inputs = obj.inputs;
         if (inputs === undefined) { return undefined; }
 
+        if (obj.class_type === "HaDeSMossLatent") {
+            // Python 的 round 在恰好一半時採偶數捨入。
+            const snap16 = (n: number) => {
+                const value = n / 16;
+                const floor = Math.floor(value);
+                return Math.max(16, (value - floor === 0.5 ? floor + floor % 2 : Math.round(value)) * 16);
+            };
+            if (inputs.aspect_ratio === "custom") {
+                if (typeof inputs.custom_width !== "number" || typeof inputs.custom_height !== "number") { return undefined; }
+                return `${snap16(inputs.custom_width)} x ${snap16(inputs.custom_height)}`;
+            }
+            if (Array.isArray(inputs.custom_width) || Array.isArray(inputs.custom_height)) { return undefined; }
+            const match = typeof inputs.aspect_ratio === "string" ? /^(\d+):(\d+)$/.exec(inputs.aspect_ratio) : null;
+            if (!match || typeof inputs.megapixels !== "number" || !Number.isFinite(inputs.megapixels) || inputs.megapixels <= 0) { return undefined; }
+            const widthRatio = Number(match[1]);
+            const heightRatio = Number(match[2]);
+            if (!Number.isSafeInteger(widthRatio) || !Number.isSafeInteger(heightRatio) || widthRatio <= 0 || heightRatio <= 0) { return undefined; }
+            const unit = Math.sqrt(inputs.megapixels * 1024 * 1024 / (widthRatio * heightRatio));
+            return `${snap16(widthRatio * unit)} x ${snap16(heightRatio * unit)}`;
+        }
+
         if (typeof inputs.size_selected === "string") {
             return inputs.size_selected;
         }
@@ -731,7 +752,77 @@ export function getComfyui(jsonStr: string) {
         }
     });
 
+    // 只追蹤已知的 ComfyUI 基本值節點，無法確定的連線不猜測結果。
+    function getMossValue(value: any): string | number | boolean | undefined {
+        const seen = new Set<string>();
+        while (Array.isArray(value)) {
+            const key = getItemKey(value);
+            if (typeof key !== "string" || value[1] !== 0 || seen.has(key)) { return undefined; }
+            seen.add(key);
+            const node = _json[key];
+            if (!["PrimitiveBoolean", "PrimitiveInt", "PrimitiveFloat", "PrimitiveString", "PrimitiveStringMultiline"].includes(node?.class_type)) { return undefined; }
+            value = node.inputs?.value;
+        }
+        return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : undefined;
+    }
+
+    function getMossTurbo(inputs: any): { state: "on" | "off" | "unknown", inputs?: any, strength?: number } {
+        if (inputs.turbo === undefined) { return { state: "off" }; }
+        const link = inputs.turbo;
+        const turbo = _json[getItemKey(link)];
+        if (!Array.isArray(link) || link[1] !== 0 || turbo?.class_type !== "HaDeSMossTurbo" || !turbo.inputs) { return { state: "unknown" }; }
+        const enabled = turbo.inputs.enabled === undefined ? true : getMossValue(turbo.inputs.enabled);
+        const strength = getMossValue(turbo.inputs.strength);
+        if (enabled === false || strength === 0) { return { state: "off" }; }
+        if (enabled !== true || typeof strength !== "number" || !Number.isFinite(strength)) { return { state: "unknown" }; }
+        return { state: "on", inputs: turbo.inputs, strength };
+    }
+
+    // HaDeS MOSS Turbo 啟用時會覆寫採樣參數，不能使用一般相容模式。
+    foreachNode((item, inputs, classType) => {
+        if (classType !== "HaDeSMossKSampler") { return; }
+        const turbo = getMossTurbo(inputs);
+        const samplingInputs = turbo.state === "on" ? turbo.inputs : turbo.state === "off" ? inputs : undefined;
+        const positive = _json[getItemKey(inputs.positive)];
+        const negative = _json[getItemKey(inputs.negative)];
+        let prompt: string | undefined;
+        let promptIdea: string | undefined;
+        let style: string | undefined;
+        if (positive?.class_type === "HaDeSMossPromptEnhancer") {
+            const pi = positive.inputs;
+            if (inputs.positive[1] === 0 && pi) {
+                const idea = getMossValue(pi.idea);
+                const selectedStyle = pi.style === undefined ? "off" : getMossValue(pi.style);
+                if (typeof selectedStyle === "string" && selectedStyle !== "off") { style = selectedStyle; }
+                if (typeof idea === "string") {
+                    if (pi.mode === "as written" && selectedStyle === "off") { prompt = idea; }
+                    else { promptIdea = idea; }
+                }
+            }
+        } else { prompt = getPrompt(getItemKey(inputs.positive), _promptBaseKeys); }
+        let negativePrompt: string | undefined;
+        if (negative?.class_type === "HaDeSMossPromptEnhancer") {
+            const value = negative.inputs?.negative;
+            if (inputs.negative[1] === 1 && typeof value === "string") { negativePrompt = value.trim() || "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"; }
+        } else { negativePrompt = getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys); }
+        retPush(classType, [
+            { title: "Prompt", text: prompt },
+            { title: "Prompt idea", text: promptIdea },
+            { title: "Style", text: style },
+            { title: "Negative prompt", text: negativePrompt },
+            { title: "Steps", text: getStringValue(getMossValue(samplingInputs?.steps)) },
+            { title: "Sampler", text: getStringValue(getMossValue(samplingInputs?.sampler_name)) },
+            { title: "Scheduler", text: getStringValue(getMossValue(samplingInputs?.scheduler)) },
+            { title: "CFG", text: getStringValue(getMossValue(samplingInputs?.cfg)) },
+            { title: "Seed", text: getValue(inputs, _seedBaseKeys, true) },
+            { title: "Size", text: getSize(getItemKey(inputs.latent_image)) },
+            { title: "Model", text: getValue(inputs, _modelBaseKeys) },
+            { title: "Denoise", text: getStringValue(inputs.denoise) },
+        ]);
+    });
+
     const nodeNames = [
+        "HaDeSMossKSampler",
         "KSampler",
         "KSamplerAdvanced",
         "KSampler (Efficient)",
@@ -745,6 +836,8 @@ export function getComfyui(jsonStr: string) {
     [...nodeNames.slice(0, -2), null, ...nodeNames.slice(-2)].forEach(nodeName => {
 
         foreachNode((item, inputs, classType) => {
+
+            if (classType === "HaDeSMossKSampler") { return; }
 
             // 如果指定了節點名稱，則只處理該節點
             if (nodeName !== null && classType !== nodeName) { return; }
@@ -1078,6 +1171,16 @@ export function getComfyui(jsonStr: string) {
                     arLora.push({ title: lora.name, text: jsonFormat });
                 }
             });
+        }
+
+        // Turbo 只在採樣器連線且啟用、有強度時才會載入。
+        else if (classType === "HaDeSMossTurbo") {
+            const used = _arKey.some(key => _json[key]?.class_type === "HaDeSMossKSampler"
+                && _json[getItemKey(_json[key].inputs?.turbo)] === item && getMossTurbo(_json[key].inputs).state === "on");
+            const name = getMossValue(intputs.lora_name);
+            const strength = getMossValue(intputs.strength);
+            if (!used || typeof name !== "string" || typeof strength !== "number") { return; }
+            arLora.push({ title: name, text: Lib.stringifyWithNewlines({ Strength: toFixedPrecision(strength) }, true, true) });
         }
 
         // 節點內有 lora_name 屬性，則視為 LoRA 節點
