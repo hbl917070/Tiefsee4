@@ -30,19 +30,40 @@ describe("getComfyui：排序與去重", () => {
         expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "KSampler", sort: 9997, data: [{ title: "Prompt", text: "sky" }] }]);
     });
 
-    // 目前去重比較前一次的提示詞；A、B、A 的第三個 A 仍會輸出。
-    it("保留非連續重複的提示詞", () => {
+    // 非連續出現的正向及負向提示詞也要分別去重，其他參數仍保留。
+    it("省略非連續重複的提示詞", () => {
         const graph = {
-            "1": { class_type: "KSampler", inputs: { positive: ["4", 0], steps: 1 } },
-            "2": { class_type: "KSampler", inputs: { positive: ["5", 0], steps: 2 } },
-            "3": { class_type: "KSampler", inputs: { positive: ["4", 0], steps: 3 } },
+            "1": { class_type: "KSampler", inputs: { positive: ["4", 0], negative: ["5", 0], steps: 1 } },
+            "2": { class_type: "KSampler", inputs: { positive: ["5", 0], negative: ["4", 0], steps: 2 } },
+            "3": { class_type: "KSampler", inputs: { positive: ["4", 0], negative: ["5", 0], steps: 3 } },
             "4": { class_type: "Text", inputs: { text: "A" } },
             "5": { class_type: "Text", inputs: { text: "B" } },
         };
         expect(getComfyui(JSON.stringify(graph))).toEqual([
-            { nodeTitle: "KSampler", sort: 9999, data: [{ title: "Prompt", text: "A" }, { title: "Steps", text: "1" }] },
-            { nodeTitle: "KSampler", sort: 9999, data: [{ title: "Prompt", text: "B" }, { title: "Steps", text: "2" }] },
-            { nodeTitle: "KSampler", sort: 9999, data: [{ title: "Prompt", text: "A" }, { title: "Steps", text: "3" }] },
+            { nodeTitle: "KSampler", sort: 9999, data: [{ title: "Prompt", text: "A" }, { title: "Negative prompt", text: "B" }, { title: "Steps", text: "1" }] },
+            { nodeTitle: "KSampler", sort: 9999, data: [{ title: "Prompt", text: "B" }, { title: "Negative prompt", text: "A" }, { title: "Steps", text: "2" }] },
+            { nodeTitle: "KSampler", sort: 10000, data: [{ title: "Steps", text: "3" }] },
+        ]);
+    });
+
+    // 已知及相容模式採樣節點先取得提示詞，後處理的細節修復與放大節點保留其他參數。
+    it("優先顯示採樣節點的提示詞", () => {
+        const graph = {
+            "1": { class_type: "FaceDetailer", inputs: { positive: ["6", 0], steps: 1 } },
+            "2": { class_type: "UltimateSDUpscale", inputs: { positive: ["7", 0], steps: 2 } },
+            "3": { class_type: "KSampler (Efficient)", inputs: { positive: ["6", 0], steps: 3 } },
+            "4": { class_type: "CustomSampler", inputs: { positive: ["7", 0], model: ["8", 0], cfg: 5, steps: 4 } },
+            "6": { class_type: "Text", inputs: { text: "sky" } },
+            "7": { class_type: "Text", inputs: { text: "garden" } },
+            "8": { class_type: "Loader", inputs: { ckpt_name: "model" } },
+        };
+        const result = getComfyui(JSON.stringify(graph));
+        expect(result.map(item => item.nodeTitle)).toEqual(["KSampler (Efficient)", "CustomSampler", "FaceDetailer", "UltimateSDUpscale"]);
+        expect(result.map(item => item.data)).toEqual([
+            [{ title: "Prompt", text: "sky" }, { title: "Steps", text: "3" }],
+            [{ title: "Prompt", text: "garden" }, { title: "Steps", text: "4" }, { title: "CFG", text: "5" }, { title: "Model", text: "model" }],
+            [{ title: "Steps", text: "1" }],
+            [{ title: "Steps", text: "2" }],
         ]);
     });
 

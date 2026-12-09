@@ -36,8 +36,8 @@ export function getComfyui(jsonStr: string) {
     const _retData: { nodeTitle: string, sort: number, data: { title: string, text: string }[] }[] = [];
     const _arKey = Object.keys(_json);
 
-    let _prompt: string | undefined;
-    let _negativePrompt: string | undefined;
+    const _prompts = new Set<string>();
+    const _negativePrompts = new Set<string>();
 
     function retPush(nodeTitle: string, data: { title: string, text: string | undefined }[]) {
 
@@ -49,23 +49,14 @@ export function getComfyui(jsonStr: string) {
             let text = item.text;
             let title = item.title;
 
-            // 如果已經加入過相同的提示詞，則略過
-            if (title === "Prompt") {
-                if (text == _prompt) {
-                    text = undefined;
-                } else {
-                    _prompt = text;
-                }
-            }
-            if (title === "Negative prompt") {
-                if (text == _negativePrompt) {
-                    text = undefined;
-                } else {
-                    _negativePrompt = text;
-                }
-            }
-
             if (text === undefined || text === null || text === "") { continue; }
+
+            // 正向與負向提示詞分別去重，保留先處理的節點。
+            const prompts = title === "Prompt" ? _prompts : title === "Negative prompt" ? _negativePrompts : undefined;
+            if (prompts) {
+                if (prompts.has(text)) { continue; }
+                prompts.add(text);
+            }
 
             ar.push({
                 title: title,
@@ -743,15 +734,15 @@ export function getComfyui(jsonStr: string) {
     const nodeNames = [
         "KSampler",
         "KSamplerAdvanced",
-        "FaceDetailer",
-        "UltimateSDUpscale",
         "KSampler (Efficient)",
         "KSampler Adv. (Efficient)",
         "KSampler SDXL (Eff.)",
+        "FaceDetailer",
+        "UltimateSDUpscale",
     ];
 
-    // 在結尾加入 null，表示在最後使用相容模式尋找
-    [...nodeNames, null].forEach(nodeName => {
+    // 相容模式在細節修復及放大節點之前處理。
+    [...nodeNames.slice(0, -2), null, ...nodeNames.slice(-2)].forEach(nodeName => {
 
         foreachNode((item, inputs, classType) => {
 
