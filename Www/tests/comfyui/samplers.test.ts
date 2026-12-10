@@ -129,6 +129,17 @@ describe("getComfyui：採樣節點", () => {
         expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "KSampler", sort: 10000, data: [{ title: "Size", text: "1024x1024 (1:1) - Square Large" }] }]);
     });
 
+    // 寬高由 PrimitiveInt 提供時，需分別沿連線讀取。
+    it("讀取 latent 寬高連接的 PrimitiveInt", () => {
+        const graph = {
+            "1": { class_type: "KSampler", inputs: { latent_image: ["2", 0] } },
+            "2": { class_type: "EmptyLatentImage", inputs: { width: ["3", 0], height: ["4", 0] } },
+            "3": { class_type: "PrimitiveInt", inputs: { value: 512 } },
+            "4": { class_type: "PrimitiveInt", inputs: { value: 768 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "512 x 768" }]);
+    });
+
     // 不完整的尺寸節點不應借用工作流中其他未連接節點的寬高。
     it("不從無關尺寸節點補齊缺失欄位", () => {
         const graph = {

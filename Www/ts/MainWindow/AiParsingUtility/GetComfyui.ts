@@ -551,6 +551,9 @@ export function getComfyui(jsonStr: string) {
             if (typeof nodeKey !== "string" || visited.has(nodeKey)) { return undefined; }
             visited.add(nodeKey);
             const node = _json[nodeKey];
+            if (node?.class_type === "PrimitiveInt" && value[1] === 0) {
+                return Number.isSafeInteger(node.inputs?.value) && node.inputs.value > 0 ? node.inputs.value : undefined;
+            }
             if (node?.class_type !== "ResolutionSelector" || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
             const params = node.inputs;
             const ratio = typeof params?.aspect_ratio === "string" ? /^(\d+):(\d+)(?:\s+\([^)]*\))?$/.exec(params.aspect_ratio) : null;
