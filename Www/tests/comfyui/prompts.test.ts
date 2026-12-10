@@ -36,6 +36,20 @@ it("顯示 ConditioningAverage 的來源及權重", () => {
     ]);
 });
 
+// 加權混合的來源可能來自 ControlNet 的不同輸出端口。
+it("追蹤 ConditioningAverage 輸入的 ControlNet 輸出端口", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ConditioningAverage", inputs: { conditioning_to: ["3", 1], conditioning_from: ["3", 0], conditioning_to_strength: 0.5 } },
+        "3": { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["4", 0], negative: ["5", 0] } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "5": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "conditioning_to (0.5): blur\nconditioning_from (0.5): apple" },
+    ]);
+});
+
 // SDXL 的兩個編碼器各有文字，不能只顯示 global 部分。
 it("顯示 CLIPTextEncodeSDXL 不同的 global 與 local 文字", () => {
     const graph = {
