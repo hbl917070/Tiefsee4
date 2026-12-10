@@ -104,6 +104,21 @@ describe("getComfyui：採樣節點", () => {
         expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "KSampler", sort: 10000, data: [{ title: "Seed", text: "123" }] }]);
     });
 
+    // 內建基本數值節點可分別連接種子、步數、CFG 與降噪強度。
+    it("讀取 KSampler 連接的 PrimitiveInt 與 PrimitiveFloat", () => {
+        const graph = {
+            "1": { class_type: "KSampler", inputs: { seed: ["2", 0], steps: ["3", 0], cfg: ["4", 0], denoise: ["5", 0] } },
+            "2": { class_type: "PrimitiveInt", inputs: { value: 12345 } },
+            "3": { class_type: "PrimitiveInt", inputs: { value: 4 } },
+            "4": { class_type: "PrimitiveFloat", inputs: { value: 4.5 } },
+            "5": { class_type: "PrimitiveFloat", inputs: { value: 0.8 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Steps", text: "4" }, { title: "CFG", text: "4.5" },
+            { title: "Seed", text: "12345" }, { title: "Denoise", text: "0.8" },
+        ]);
+    });
+
     // 實際尺寸樣本的寬與高連到同一個尺寸選擇器的不同輸出，應沿連線讀取選擇的尺寸。
     it("透過 latent 尺寸節點追蹤尺寸選擇器", () => {
         const graph = {

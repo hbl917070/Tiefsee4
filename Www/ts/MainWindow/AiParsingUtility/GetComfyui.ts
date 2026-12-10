@@ -219,6 +219,10 @@ export function getComfyui(jsonStr: string) {
         const inputs = obj.inputs;
         if (inputs === undefined) { return undefined; }
 
+        if (allowNumber && (obj.class_type === "PrimitiveInt" || obj.class_type === "PrimitiveFloat")) {
+            return typeof inputs.value === "number" ? getStringValue(inputs.value) : undefined;
+        }
+
         // PrimitiveStringMultiline 的文字直接存放在 value；其他節點不可一律套用此規則。
         if (obj.class_type === "PrimitiveStringMultiline") {
             if (typeof inputs.value === "string") { return inputs.value; }
@@ -1103,14 +1107,14 @@ export function getComfyui(jsonStr: string) {
 
             let prompt = getPrompt(getItemKey(inputs.positive), _promptBaseKeys);
             let negativePrompt = getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys);
-            let steps = getValue(inputs, _stepsBaseKeys, false);
+            let steps = getValue(inputs, _stepsBaseKeys, true);
             let sampler = getValue(inputs, _samplerBaseKeys, false);
             let scheduler = getValue(inputs, _schedulerBaseKeys, false);
-            let cfg = getValue(inputs, _cfgBaseKeys, false);
+            let cfg = getValue(inputs, _cfgBaseKeys, true);
             let seed = getValue(inputs, _seedBaseKeys, true);
             let size = getSize(getItemKey(inputs.latent_image));
             let model = getValue(inputs, _modelBaseKeys, false);
-            let denoise = getValue(inputs, _denoiseBaseKeys, false);
+            let denoise = getValue(inputs, _denoiseBaseKeys, true);
 
             retPush(classType, [
                 { title: "Prompt", text: prompt },
