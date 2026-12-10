@@ -263,8 +263,8 @@ export function getComfyui(jsonStr: string) {
             return typeof inputs.value === "number" ? getStringValue(inputs.value) : undefined;
         }
 
-        // PrimitiveStringMultiline 的文字直接存放在 value；其他節點不可一律套用此規則。
-        if (obj.class_type === "PrimitiveStringMultiline") {
+        // 內建文字節點的內容直接存放在 value；其他節點不可一律套用此規則。
+        if (obj.class_type === "PrimitiveString" || obj.class_type === "PrimitiveStringMultiline") {
             if (typeof inputs.value === "string") { return inputs.value; }
 
             const valueKey = getItemKey(inputs.value);

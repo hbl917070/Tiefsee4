@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// 單行與多行基本文字節點都可連到提示詞編碼器。
+it.each(["PrimitiveString", "PrimitiveStringMultiline"])("讀取 %s 連接的提示詞", classType => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncode", inputs: { text: ["3", 0] } },
+        "3": { class_type: classType, inputs: { value: "sunflower" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "sunflower" }]);
+});
+
 // 文字生成節點的輸入只是指令，不是執行後產生的提示詞。
 it.each(["TextGenerate", "TextGenerateV2"])("不將 %s 的輸入誤認為生成結果", classType => {
     const graph = {
