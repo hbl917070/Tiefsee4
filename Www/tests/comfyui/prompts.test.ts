@@ -10,6 +10,74 @@ function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: s
 }
 
 describe("getComfyui：提示詞節點", () => {
+    // Any Switch 僅有一條輸入時可跨越多層串接節點，且保留空字串。
+    it("解析 Any Switch 與巢狀文字串接", () => {
+        expect(parsePrompt({
+            "1": { class_type: "StringConcatenate", inputs: { string_a: ["2", 0], string_b: "!", delimiter: "" } },
+            "2": { class_type: "Any Switch (rgthree)", inputs: { any_02: ["3", 0] } },
+            "3": { class_type: "StringFunction|pysssss", inputs: { action: "append", tidy_tags: "no", text_a: "blue ", text_b: "sky", text_c: ["4", 0] } },
+            "4": { class_type: "StringConcatenate", inputs: { string_a: "", string_b: " today", delimiter: "" } },
+        }, "1")).toEqual([{ nodeTitle: "KSampler", sort: 9985, data: [{ title: "Prompt", text: "blue sky today!" }] }]);
+    });
+
+    // 多條輸入可能在執行時變為 null，不能把第一條連線當作一定有效。
+    it("不猜測 Any Switch 多條輸入的結果", () => {
+        expect(parsePrompt({ "1": { class_type: "Any Switch (rgthree)", inputs: { any_01: ["2", 0], any_02: ["3", 0] } },
+            "2": { class_type: "Text", inputs: { text: "first" } }, "3": { class_type: "Text", inputs: { text: "second" } } }, "1")).toEqual([]);
+    });
+
+    // 整理標籤時依節點規則加入逗號並清理多餘空白與逗號。
+    it("依 StringFunction 的整理選項串接文字", () => {
+        expect(parsePrompt({ "1": { class_type: "StringFunction|pysssss", inputs: { action: "append", tidy_tags: "yes", text_a: " blue  sky,", text_b: "forest ", text_c: "" } } }, "1"))
+            .toEqual([{ nodeTitle: "KSampler", sort: 9984, data: [{ title: "Prompt", text: "blue sky, forest" }] }]);
+    });
+
+    // 未支援的替換模式與未知上游結果不可落入模糊欄位匹配。
+    it("不猜測無法還原的文字替換結果", () => {
+        expect(parsePrompt({ "1": { class_type: "StringFunction|pysssss", inputs: { action: "replace", tidy_tags: "no", text_a: "original", text_b: "old", text_c: "new" } } }, "1")).toEqual([]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "original", regex_pattern: "(x+)+", replace: "y" } } }, "1")).toEqual([]);
+    });
+
+    // 支援樣本的結尾錨點與正向後顧，並串接到外層文字節點。
+    it("解析巢狀 RegexReplace 的 Python 結尾錨點", () => {
+        expect(parsePrompt({
+            "1": { class_type: "StringConcatenate", inputs: { string_a: "prefix ", string_b: ["2", 0], delimiter: "" } },
+            "2": { class_type: "RegexReplace", inputs: { string: "hello", regex_pattern: "(?<=[^\\s.!?])\\s*\\Z", replace: ". " } },
+        }, "1")).toEqual([{ nodeTitle: "KSampler", sort: 9987, data: [{ title: "Prompt", text: "prefix hello." }] }]);
+    });
+
+    // 替換次數、大小寫及直接替換文字應遵循節點選項，美元符號不是 JS 替換語法。
+    it("依設定處理 RegexReplace 的次數及大小寫", () => {
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "A a a", regex_pattern: "a", replace: "$&", count: 2, case_insensitive: true } } }, "1"))
+            .toEqual([{ nodeTitle: "KSampler", sort: 9993, data: [{ title: "Prompt", text: "$& $& a" }] }]);
+    });
+
+    // 空字串不是未知結果；不支援的替換參照及無效表達式則不可猜測。
+    it("保留空的替換結果並略過無法處理的表達式", () => {
+        expect(parsePrompt({ "1": { class_type: "StringConcatenate", inputs: { string_a: "ok", string_b: ["2", 0], delimiter: "" } },
+            "2": { class_type: "RegexReplace", inputs: { string: "", regex_pattern: "(?<=[^\\s.!?])\\s*\\Z", replace: ". " } } }, "1"))
+            .toEqual([{ nodeTitle: "KSampler", sort: 9998, data: [{ title: "Prompt", text: "ok" }] }]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a", regex_pattern: "(", replace: "b" } } }, "1")).toEqual([]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a", regex_pattern: "(a)", replace: "\\1" } } }, "1")).toEqual([]);
+    });
+
+    // 惡意圖片不能透過單次超長替換文字或大量匹配產生過大的字串。
+    it("限制 RegexReplace 的替換文字及輸出大小", () => {
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a", regex_pattern: "a", replace: "x".repeat(4097) } } }, "1")).toEqual([]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a".repeat(600), regex_pattern: "a", replace: "x".repeat(1000) } } }, "1")).toEqual([]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "aa", regex_pattern: "a", replace: "x".repeat(1000) } } }, "1")[0].data[0].text.length).toBe(2000);
+    });
+
+    // 無量詞的簡單替換可處理長文字；可能反覆掃描的量詞及超長輸入仍有上限。
+    it("依表達式複雜度限制 RegexReplace 輸入長度", () => {
+        const longText = "a".repeat(100000);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: longText, regex_pattern: "b", replace: "x" } } }, "1")[0].data[0].text).toBe(longText);
+        const boundaryText = "a".repeat(30000);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: boundaryText, regex_pattern: "b+", replace: "x" } } }, "1")[0].data[0].text).toBe(boundaryText);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a".repeat(30001), regex_pattern: "a*[bc]", replace: "x" } } }, "1")).toEqual([]);
+        expect(parsePrompt({ "1": { class_type: "RegexReplace", inputs: { string: "a".repeat(262145), regex_pattern: "b", replace: "x" } } }, "1")).toEqual([]);
+    });
+
     // 遞迴追蹤編碼節點及 PrimitiveStringMultiline，並忽略未連接的同類節點。
     it("追蹤多層提示詞連線", () => {
         expect(parsePrompt({

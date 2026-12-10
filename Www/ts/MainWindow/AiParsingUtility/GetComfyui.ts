@@ -88,9 +88,17 @@ export function getComfyui(jsonStr: string) {
         while (Array.isArray(value)) {
             const key = getItemKey(value);
             const node = _json[key];
-            if (node?.class_type !== "ComfySwitchNode") { return value; }
+            if (node?.class_type !== "ComfySwitchNode" && node?.class_type !== "Any Switch (rgthree)") { return value; }
             if (value[1] !== 0 || seen.has(key)) { return undefined; }
             seen.add(key);
+            if (node.class_type === "Any Switch (rgthree)") {
+                // 多個連線的實際值可能為 null 或空 context，無法只憑連線決定輸出。
+                const candidates = Object.entries(node.inputs ?? {})
+                    .filter(([name, input]) => name.startsWith("any_") && input != null);
+                if (candidates.length !== 1) { return undefined; }
+                value = candidates[0][1];
+                continue;
+            }
             const selected = getBooleanValue(node.inputs?.switch, seen);
             if (selected === undefined) { return undefined; }
             value = selected ? node.inputs?.on_true : node.inputs?.on_false;
@@ -267,6 +275,94 @@ export function getComfyui(jsonStr: string) {
             const delimiter = readText(inputs.delimiter ?? "");
             if (a === undefined || b === undefined || delimiter === undefined) { return undefined; }
             return [a, b].join(delimiter);
+        }
+        else if (obj.class_type === "StringFunction|pysssss") {
+            // replace 可包含 Python 正規表示式，無法直接用 JavaScript 重現。
+            if (inputs.action !== "append" || !["yes", "no"].includes(inputs.tidy_tags)) { return undefined; }
+            const parts: string[] = [];
+            for (const field of ["text_a", "text_b", "text_c"]) {
+                const value = inputs[field] ?? "";
+                const target = getItemKey(value);
+                const text = typeof value === "string" ? value
+                    : target === key ? undefined : getPrompt(target, [...searchKeys, "value"]);
+                if (text === undefined) { return undefined; }
+                if (text !== "") { parts.push(text); }
+            }
+            let text = parts.join(inputs.tidy_tags === "yes" ? ", " : "");
+            if (inputs.tidy_tags === "yes") {
+                text = text.replace(/\s{2,}/g, " ").replace(/ ,/g, ",").replace(/,{2,}/g, ",").trim();
+            }
+            return text;
+        }
+        // 僅處理簡單的 Python regex；複雜表達式不可在 UI 執行緒無限制運算。
+        else if (obj.class_type === "RegexReplace") {
+            const readText = (value: any) => {
+                if (typeof value === "string") { return value; }
+                const target = getItemKey(value);
+                return target === key ? undefined : getPrompt(target, [...searchKeys, "value"]);
+            };
+            const text = readText(inputs.string);
+            const pattern = readText(inputs.regex_pattern);
+            const replacement = readText(inputs.replace);
+            const count = inputs.count ?? 0;
+            if (text === undefined || pattern === undefined || replacement === undefined
+                || text.length > 262144 || pattern.length > 256 || replacement.length > 4096 || replacement.includes("\\")
+                || !Number.isInteger(count) || count < 0 || count > 100) { return undefined; }
+            for (const flag of [inputs.case_insensitive, inputs.multiline, inputs.dotall]) {
+                if (flag !== undefined && typeof flag !== "boolean") { return undefined; }
+            }
+
+            // 不支援分支、重複量詞、反向參照或群組量詞，避免複雜回溯。
+            let source = "", inClass = false, quantifiers = 0, previous = "";
+            for (let i = 0; i < pattern.length; i++) {
+                const c = pattern[i];
+                if (c === "\\") {
+                    const next = pattern[++i];
+                    if (next === undefined || /[0-9]/.test(next)) { return undefined; }
+                    if (!inClass && next === "Z") { source += "(?![\\s\\S])"; }
+                    else if (/[A-Za-z]/.test(next) && !"dDsSwWbBfnrtv".includes(next)) { return undefined; }
+                    else { source += "\\" + next; }
+                    previous = "atom";
+                    continue;
+                }
+                if (inClass) {
+                    source += c;
+                    if (c === "]") { inClass = false; previous = "atom"; }
+                    continue;
+                }
+                if (c === "[") { inClass = true; source += c; continue; }
+                if (c === "|" || c === "{" || c === "}") { return undefined; }
+                if (c === "(") {
+                    const group = pattern.slice(i).match(/^\(\?(?:[:=!]|<[=!])/);
+                    if (pattern[i + 1] === "?" && !group) { return undefined; }
+                    if (group) { source += group[0]; i += group[0].length - 1; }
+                    else { source += c; }
+                    previous = "open";
+                    continue;
+                }
+                if (c === "*" || c === "+" || c === "?") {
+                    if (previous !== "atom" || ++quantifiers > 1) { return undefined; }
+                    source += c; previous = "quantifier"; continue;
+                }
+                source += c;
+                previous = c === ")" ? "close" : c === "^" || c === "$" ? "anchor" : "atom";
+            }
+            // 未錨定的單一量詞也可能反覆掃描整段文字，長文字僅允許無量詞表達式。
+            if (inClass || (quantifiers > 0 && text.length > 30000)) { return undefined; }
+            try {
+                const flags = "gu" + (inputs.case_insensitive !== false ? "i" : "")
+                    + (inputs.multiline === true ? "m" : "") + (inputs.dotall === true ? "s" : "");
+                let replaced = 0;
+                // replace 會先累積所有片段，必須在建立過大的結果前停止。
+                let resultSize = text.length;
+                return text.replace(new RegExp(source, flags), match => {
+                    if (count !== 0 && replaced >= count) { return match; }
+                    replaced++;
+                    resultSize += replacement.length - match.length;
+                    if (resultSize > 524288) { throw new Error("RegexReplace output too large"); }
+                    return replacement;
+                });
+            } catch { return undefined; }
         }
 
         // LoraManager 儲存了可供顯示的觸發詞及各項開關狀態。
