@@ -211,12 +211,24 @@ export function getComfyui(jsonStr: string) {
             if (!Array.isArray(value)) { break; }
             const key = getItemKey(value);
             const node = _json[key];
+            if (node?.class_type === "ImpactWildcardEncode" && (value[1] === 2 || value[1] === 3)) {
+                return getImpactWildcardText(node.inputs, searchKeys, allowNumber, true);
+            }
             if (node?.class_type !== "ControlNetApplyAdvanced") { return getPrompt(key, searchKeys, allowNumber); }
             if (seen.has(key) || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
             seen.add(key);
             value = value[1] === 0 ? node.inputs?.positive : node.inputs?.negative;
         }
         return typeof value === "string" || (allowNumber && typeof value === "number") ? value.toString() : undefined;
+    }
+
+    function getImpactWildcardText(inputs: any, searchKeys: string[], allowNumber: boolean, hasLoras = false): string | undefined {
+        const value = inputs?.populated_text;
+        const text = typeof value === "string" ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
+        // 執行時仍會展開 wildcard 和註解；無法重現其結果時不猜測。
+        if (text === undefined || text.includes("{") || text.includes("__") || /^\s*#/m.test(text)
+            || (hasLoras && /<lora:/i.test(text))) { return undefined; }
+        return text;
     }
 
     /**
@@ -289,11 +301,7 @@ export function getComfyui(jsonStr: string) {
         }
 
         if (obj.class_type === "ImpactWildcardProcessor") {
-            const value = inputs.populated_text;
-            const text = typeof value === "string" ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
-            // 執行時仍會展開 wildcard 和註解；無法重現其結果時不猜測。
-            if (text === undefined || text.includes("{") || text.includes("__") || /^\s*#/m.test(text)) { return undefined; }
-            return text;
+            return getImpactWildcardText(inputs, searchKeys, allowNumber);
         }
 
         // 處理需要串接字串的節點

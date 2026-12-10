@@ -102,6 +102,20 @@ it.each([
     expect(result[0]?.data.find(item => item.title === "Prompt")?.text).toBe(expected);
 });
 
+// ImpactWildcardEncode 的 conditioning 輸出為 2，含未展開語法時不猜測最終結果。
+it.each([
+    ["apple on a table", "apple on a table"],
+    ["{apple|orange}", undefined],
+    ["<lora:example:1> apple", undefined],
+])("安全處理 ImpactWildcardEncode conditioning %#", (input, expected) => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 2] } },
+        "2": { class_type: "ImpactWildcardEncode", inputs: { populated_text: input, mode: "fixed", seed: 123 } },
+    };
+    const result = getComfyui(JSON.stringify(graph));
+    expect(result[0]?.data.find(item => item.title === "Prompt")?.text).toBe(expected);
+});
+
 // ControlNet 兩個輸出分別沿正、負輸入追蹤，即使接線交叉也不可只看欄位名稱。
 it("依 ControlNetApplyAdvanced 的輸出端口讀取 conditioning", () => {
     const graph = {
