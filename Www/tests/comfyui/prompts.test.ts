@@ -25,6 +25,25 @@ it("顯示 ConditioningAverage 的來源及權重", () => {
     ]);
 });
 
+// SDXL 的兩個編碼器各有文字，不能只顯示 global 部分。
+it("顯示 CLIPTextEncodeSDXL 不同的 global 與 local 文字", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeSDXL", inputs: { text_g: "apple", text_l: "leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "text_g: apple\ntext_l: leaves" }]);
+});
+
+// 兩種文字相同時只顯示一次，連線文字與直接文字皆可使用。
+it("合併 CLIPTextEncodeSDXL 相同的文字", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeSDXL", inputs: { text_g: ["3", 0], text_l: "apple" } },
+        "3": { class_type: "PrimitiveStringMultiline", inputs: { value: "apple" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "apple" }]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({

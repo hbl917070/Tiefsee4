@@ -232,6 +232,16 @@ export function getComfyui(jsonStr: string) {
             return getPrompt(valueKey, [...searchKeys, "value"], allowNumber);
         }
 
+        if (obj.class_type === "CLIPTextEncodeSDXL") {
+            const read = (value: any): string | undefined => typeof value === "string"
+                ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
+            const global = read(inputs.text_g);
+            const local = read(inputs.text_l);
+            if (global === undefined || local === undefined) { return undefined; }
+            if (global === local) { return global; }
+            return `text_g: ${global}\ntext_l: ${local}`;
+        }
+
         // 處理需要串接字串的節點
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
