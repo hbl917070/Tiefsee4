@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// Flux2Scheduler 沒有 scheduler 字串；應顯示實際節點名稱及其步數。
+it("讀取 Flux2Scheduler 的排程方式與步數", () => {
+    const graph = {
+        "1": { class_type: "SamplerCustomAdvanced", inputs: { sigmas: ["2", 0] } },
+        "2": { class_type: "Flux2Scheduler", inputs: { steps: ["3", 0], width: 512, height: 768 } },
+        "3": { class_type: "PrimitiveInt", inputs: { value: 4 } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Steps", text: "4" }, { title: "Scheduler", text: "Flux2Scheduler" },
+    ]);
+});
+
 describe("getComfyui：採樣節點", () => {
     // 基本採樣節點沿實際連線取得提示詞、模型與尺寸；未連接的文字不可混入。
     it("解析 KSampler 的連線及基本參數", () => {

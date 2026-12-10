@@ -315,6 +315,10 @@ export function getComfyui(jsonStr: string) {
             if (!searchKeys.includes("prompt") || getItemKey(inputs.conditioning) === key) { return undefined; }
             return getConditioningPrompt(inputs.conditioning, searchKeys, allowNumber);
         }
+        // FLUX 2 排程器沒有 scheduler 欄位，節點本身即代表排程方式。
+        if (obj.class_type === "Flux2Scheduler" && searchKeys.includes("scheduler")) {
+            return "Flux2Scheduler";
+        }
 
         if (allowNumber && (obj.class_type === "PrimitiveInt" || obj.class_type === "PrimitiveFloat")) {
             return typeof inputs.value === "number" ? getStringValue(inputs.value) : undefined;
