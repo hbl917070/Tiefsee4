@@ -374,6 +374,7 @@ export function getComfyui(jsonStr: string) {
         }
 
         if (obj.class_type === "MOSSImageLayoutPrompt") {
+            if (!searchKeys.includes("prompt")) { return undefined; }
             const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
             const elements = getLayoutElements(inputs.element);
             const width = getMossValue(inputs.width), height = getMossValue(inputs.height);
@@ -397,6 +398,7 @@ export function getComfyui(jsonStr: string) {
         }
 
         if (obj.class_type === "Flux3LayoutPrompt") {
+            if (!searchKeys.includes("prompt")) { return undefined; }
             const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
             const elements = getLayoutElements(inputs.element);
             if (prompt === undefined || elements === undefined) { return undefined; }

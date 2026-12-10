@@ -155,6 +155,29 @@ it("依 TextEncodeQwenImage21 的輸出端口讀取正負提示詞", () => {
     ]);
 });
 
+// Qwen 文字可由基本字串節點連接，不能將資料節點的其他欄位當成提示詞。
+it("追蹤 Qwen Image 2.1 連接的提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0], negative: ["2", 1] } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { prompt: ["3", 0], negative_prompt: ["4", 0] } },
+        "3": { class_type: "PrimitiveString", inputs: { value: "garden" } },
+        "4": { class_type: "PrimitiveStringMultiline", inputs: { value: "blur" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" },
+    ]);
+});
+
+// 字串 layout 的輸出不能因相容追蹤而被誤認為模型名稱。
+it.each(["MOSSImageLayoutPrompt", "Flux3LayoutPrompt"])("不把 %s 提示詞當成模型名稱", classType => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { model: ["2", 0], steps: 4 } },
+        "2": { class_type: classType, inputs: { prompt: "garden", element: ["3", 2], width: 512, height: 512 } },
+        "3": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "4" }]);
+});
+
 // 輸出接線交叉時應顯示實際連接的內容；latent 端口不可當成提示詞。
 it.each([[1, 0, "blur", "red apple"], [2, 1, undefined, "blur"]])("處理 Qwen Image 2.1 輸出端口 %#", (positive, negative, expectedPositive, expectedNegative) => {
     const graph = {
