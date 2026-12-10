@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// MOSS 色彩及深度控制會分別輸出正負 conditioning，交叉連線時仍須依端口追蹤。
+it("依 MOSSImageControl 的輸出端口讀取提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 1], negative: ["2", 0] } },
+        "2": { class_type: "MOSSImageControl", inputs: { positive: ["3", 0], negative: ["4", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "red apple" } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "blur" }, { title: "Negative prompt", text: "red apple" },
+    ]);
+});
+
 // 單行與多行基本文字節點都可連到提示詞編碼器。
 it.each(["PrimitiveString", "PrimitiveStringMultiline"])("讀取 %s 連接的提示詞", classType => {
     const graph = {

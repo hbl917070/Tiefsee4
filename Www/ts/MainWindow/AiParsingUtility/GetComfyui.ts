@@ -203,7 +203,7 @@ export function getComfyui(jsonStr: string) {
         return getItemKey(getUnknownLink(inputs, searchKeys));
     }
 
-    /** 依 ControlNet 輸出端口追蹤原本的 conditioning。 */
+    /** 依已知雙輸出控制節點的端口追蹤原本的 conditioning。 */
     function getConditioningPrompt(value: any, searchKeys: string[], allowNumber = false): string | undefined {
         const seen = new Set<string>();
         while (Array.isArray(value)) {
@@ -222,7 +222,7 @@ export function getComfyui(jsonStr: string) {
             if (node?.class_type === "ImpactWildcardEncode" && (value[1] === 2 || value[1] === 3)) {
                 return getImpactWildcardText(node.inputs, searchKeys, allowNumber, true);
             }
-            if (node?.class_type !== "ControlNetApplyAdvanced") { return getPrompt(key, searchKeys, allowNumber); }
+            if (node?.class_type !== "ControlNetApplyAdvanced" && node?.class_type !== "MOSSImageControl") { return getPrompt(key, searchKeys, allowNumber); }
             if (seen.has(key) || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
             seen.add(key);
             value = value[1] === 0 ? node.inputs?.positive : node.inputs?.negative;
