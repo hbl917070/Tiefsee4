@@ -187,7 +187,7 @@ export function getComfyui(jsonStr: string) {
      * 當 key 為 ["B", "A"]，返回 B 的 Key => 5
      * 當 key 為 ["C"]，匹配不到，返回第一個 Key => 3
      */
-    function getUnknownKey(inputs: any, searchKeys: string[]) {
+    function getUnknownLink(inputs: any, searchKeys: string[]) {
         if (inputs === undefined) { return undefined; }
         const keys = Object.keys(inputs);
         if (keys.length === 0) { return undefined; }
@@ -196,7 +196,27 @@ export function getComfyui(jsonStr: string) {
         let index = keys
             .findIndex(k => searchKeys.some(s => k.toLowerCase() === s.toLowerCase()));
         if (index === -1) { index = 0; }
-        return getItemKey(inputs[keys[index]]);
+        return inputs[keys[index]];
+    }
+
+    function getUnknownKey(inputs: any, searchKeys: string[]) {
+        return getItemKey(getUnknownLink(inputs, searchKeys));
+    }
+
+    /** 依 ControlNet 輸出端口追蹤原本的 conditioning。 */
+    function getConditioningPrompt(value: any, searchKeys: string[], allowNumber = false): string | undefined {
+        const seen = new Set<string>();
+        while (Array.isArray(value)) {
+            value = resolveSwitch(value, seen);
+            if (!Array.isArray(value)) { break; }
+            const key = getItemKey(value);
+            const node = _json[key];
+            if (node?.class_type !== "ControlNetApplyAdvanced") { return getPrompt(key, searchKeys, allowNumber); }
+            if (seen.has(key) || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
+            seen.add(key);
+            value = value[1] === 0 ? node.inputs?.positive : node.inputs?.negative;
+        }
+        return typeof value === "string" || (allowNumber && typeof value === "number") ? value.toString() : undefined;
     }
 
     /**
@@ -504,9 +524,10 @@ export function getComfyui(jsonStr: string) {
         }
 
         // 尋找是否有可以繼續遞迴的節點
-        const newKey = getUnknownKey(inputs, searchKeys);
+        const newLink = getUnknownLink(inputs, searchKeys);
+        const newKey = getItemKey(newLink);
         if (newKey !== undefined && newKey !== key) {
-            return getPrompt(newKey, searchKeys, allowNumber)
+            return getConditioningPrompt(newLink, searchKeys, allowNumber)
         }
 
         // 是字串且命中模糊匹配，例如 text 可以匹配 text_g | text_l
@@ -1109,8 +1130,8 @@ export function getComfyui(jsonStr: string) {
                 if (nodeName === null) { return; }
                 const sigmas = getItemKey(inputs.sigmas);
                 retPush(classType, [
-                    { title: "Prompt", text: getPrompt(getItemKey(inputs.positive), _promptBaseKeys) },
-                    { title: "Negative prompt", text: getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys) },
+                    { title: "Prompt", text: getConditioningPrompt(inputs.positive, _promptBaseKeys) },
+                    { title: "Negative prompt", text: getConditioningPrompt(inputs.negative, _negativePromptBaseKeys) },
                     { title: "Steps", text: getPrompt(sigmas, _stepsBaseKeys, true) },
                     { title: "Sampler", text: getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys) },
                     { title: "Scheduler", text: getPrompt(sigmas, _schedulerBaseKeys) },
@@ -1171,8 +1192,8 @@ export function getComfyui(jsonStr: string) {
 
             if (isModelNode === false) { return; }
 
-            let prompt = getPrompt(getItemKey(inputs.positive), _promptBaseKeys);
-            let negativePrompt = getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys);
+            let prompt = getConditioningPrompt(inputs.positive, _promptBaseKeys);
+            let negativePrompt = getConditioningPrompt(inputs.negative, _negativePromptBaseKeys);
             let steps = getValue(inputs, _stepsBaseKeys, true);
             let sampler = getValue(inputs, _samplerBaseKeys, false);
             let scheduler = getValue(inputs, _schedulerBaseKeys, false);

@@ -62,6 +62,34 @@ it("顯示 CLIPTextEncodeSD3 的不同文字", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "clip_l: apple\nclip_g: table\nt5xxl: sunlight" }]);
 });
 
+// ControlNet 兩個輸出分別沿正、負輸入追蹤，即使接線交叉也不可只看欄位名稱。
+it("依 ControlNetApplyAdvanced 的輸出端口讀取 conditioning", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 1], negative: ["2", 0] } },
+        "2": { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["3", 0], negative: ["4", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "blur" }, { title: "Negative prompt", text: "apple" },
+    ]);
+});
+
+// guider 的 conditioning 也可連到多層 ControlNet，其每層輸出端口都要保留。
+it("追蹤 guider 連接的巢狀 ControlNet 輸出端口", () => {
+    const graph = {
+        "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+        "2": { class_type: "CFGGuider", inputs: { positive: ["3", 1], negative: ["3", 0] } },
+        "3": { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["4", 1], negative: ["4", 0] } },
+        "4": { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["5", 0], negative: ["6", 0] } },
+        "5": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "6": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "apple" }, { title: "Negative prompt", text: "blur" },
+    ]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({
