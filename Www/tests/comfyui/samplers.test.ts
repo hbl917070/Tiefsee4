@@ -52,6 +52,16 @@ describe("getComfyui：採樣節點", () => {
     });
 
     // SamplerCustomAdvanced 的參數分散在多個連接節點，須逐一沿對應連線讀取。
+    // BasicGuider 僅有一組 conditioning，不應將其誤顯示為負向提示詞。
+    it("不把 BasicGuider 的正向提示詞當成負向提示詞", () => {
+        const graph = {
+            "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+            "2": { class_type: "BasicGuider", inputs: { conditioning: ["3", 0] } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "sunflower" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "sunflower" }]);
+    });
+
     it("解析 SamplerCustomAdvanced 的分離輸入", () => {
         const graph = {
             "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0], sigmas: ["3", 0], sampler: ["4", 0], noise: ["5", 0] } },
