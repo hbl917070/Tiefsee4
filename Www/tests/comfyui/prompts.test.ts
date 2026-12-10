@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// 文字生成節點的輸入只是指令，不是執行後產生的提示詞。
+it.each(["TextGenerate", "TextGenerateV2"])("不將 %s 的輸入誤認為生成結果", classType => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0], steps: 8 } },
+        "2": { class_type: "CLIPTextEncode", inputs: { text: ["3", 0] } },
+        "3": { class_type: classType, inputs: { prompt: "describe a garden" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
+});
+
 // Qwen Image 2.1 將正負 conditioning 與 latent 分別輸出，不能以輸入欄位名稱猜測端口。
 it("依 TextEncodeQwenImage21 的輸出端口讀取正負提示詞", () => {
     const graph = {

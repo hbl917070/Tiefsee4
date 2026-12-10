@@ -517,8 +517,8 @@ export function getComfyui(jsonStr: string) {
             return "";
         }
 
-        // TextGenerate 的執行結果無法由輸入文字還原。
-        else if (obj.class_type === "TextGenerate") {
+        // 文字生成節點的執行結果無法由輸入文字還原。
+        else if (obj.class_type === "TextGenerate" || obj.class_type === "TextGenerateV2") {
             return undefined;
         }
 
