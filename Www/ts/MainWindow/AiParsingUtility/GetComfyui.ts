@@ -509,7 +509,7 @@ export function getComfyui(jsonStr: string) {
     /**
      * 遍歷所有節點
      */
-    function foreachNode(func: (item: any, intputs: any, classType: string) => void) {
+    function foreachNode(func: (item: any, intputs: any, classType: string, nodeKey: string) => void) {
         for (let i = 0; i < _arKey.length; i++) {
             const item = _json[_arKey[i]];
             const intputs = item["inputs"];
@@ -517,7 +517,7 @@ export function getComfyui(jsonStr: string) {
             const classType = item["class_type"];
             if (typeof classType !== "string") { continue; }
 
-            func(item, intputs, classType);
+            func(item, intputs, classType, _arKey[i]);
         }
     }
 
@@ -1005,9 +1005,59 @@ export function getComfyui(jsonStr: string) {
         }
     });
 
+    // 標記只被 Switch 未選中分支引用的節點；共享或狀態未知的分支保守保留。
+    function getInactiveSwitchNodes(): Set<string> {
+        type Edge = { target: string, inactive: boolean };
+        const edges = new Map<string, Edge[]>();
+        const inactiveRoots: string[] = [];
+        foreachNode((item, inputs, classType, nodeKey) => {
+            const selected = classType === "ComfySwitchNode" ? getBooleanValue(inputs.switch) : undefined;
+            const nodeEdges: Edge[] = [];
+            for (const [name, value] of Object.entries(inputs)) {
+                if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string"
+                    || !Number.isInteger(value[1]) || !_json[value[0]]) { continue; }
+                const inactive = selected !== undefined && (name === "on_true" || name === "on_false")
+                    && name !== (selected ? "on_true" : "on_false");
+                nodeEdges.push({ target: value[0], inactive });
+                if (inactive) { inactiveRoots.push(value[0]); }
+            }
+            edges.set(nodeKey, nodeEdges);
+        });
+
+        const candidates = new Set<string>();
+        const pending = [...inactiveRoots];
+        while (pending.length) {
+            const key = pending.pop()!;
+            if (candidates.has(key)) { continue; }
+            candidates.add(key);
+            for (const edge of edges.get(key) ?? []) { pending.push(edge.target); }
+        }
+
+        // 分支內節點仍被其他有效路徑引用時，該節點及其上游都不能排除。
+        const live = new Set<string>();
+        for (const [source, nodeEdges] of edges) {
+            if (candidates.has(source)) { continue; }
+            for (const edge of nodeEdges) {
+                if (!edge.inactive && candidates.has(edge.target)) { pending.push(edge.target); }
+            }
+        }
+        while (pending.length) {
+            const key = pending.pop()!;
+            if (live.has(key)) { continue; }
+            live.add(key);
+            for (const edge of edges.get(key) ?? []) {
+                if (!edge.inactive && candidates.has(edge.target)) { pending.push(edge.target); }
+            }
+        }
+        return new Set([...candidates].filter(key => !live.has(key)));
+    }
+
+    const inactiveSwitchNodes = getInactiveSwitchNodes();
+
     // 讀取 Lora 節點
     let arLora: { title: string, text: string | undefined }[] = [];
-    foreachNode((item, intputs, classType) => {
+    foreachNode((item, intputs, classType, nodeKey) => {
+        if (inactiveSwitchNodes.has(nodeKey)) { return; }
 
         // 讀取 LoRA Stacker 節點
         if (classType === "LoRA Stacker") {
