@@ -168,6 +168,16 @@ describe("getComfyui：採樣節點", () => {
         expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "512 x 768" }]);
     });
 
+    // 內建空 latent 經過 LatentUpscaleBy 後，尺寸依 latent 像素倍數計算。
+    it("讀取 LatentUpscaleBy 放大後的尺寸", () => {
+        const graph = {
+            "1": { class_type: "KSampler", inputs: { latent_image: ["2", 0] } },
+            "2": { class_type: "LatentUpscaleBy", inputs: { samples: ["3", 0], scale_by: 1.5 } },
+            "3": { class_type: "EmptyLatentImage", inputs: { width: 512, height: 768 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "768 x 1152" }]);
+    });
+
     // 不完整的尺寸節點不應借用工作流中其他未連接節點的寬高。
     it("不從無關尺寸節點補齊缺失欄位", () => {
         const graph = {

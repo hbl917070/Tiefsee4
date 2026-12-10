@@ -561,6 +561,27 @@ export function getComfyui(jsonStr: string) {
         let inputs = obj.inputs;
         if (inputs === undefined) { return undefined; }
 
+        if (obj.class_type === "LatentUpscaleBy") {
+            // EmptyLatentImage 的像素尺寸對應八倍 latent 尺寸；其他 latent 格式不猜測。
+            const source = resolveSwitch(inputs.samples);
+            const sourceNode = _json[getItemKey(source)];
+            const scale = inputs.scale_by;
+            if (!Array.isArray(source) || source[1] !== 0 || sourceNode?.class_type !== "EmptyLatentImage"
+                || typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) { return undefined; }
+            const size = getSize(getItemKey(source), seen);
+            const match = typeof size === "string" ? /^(\d+) x (\d+)$/.exec(size) : null;
+            if (!match) { return undefined; }
+            const dimensions = [Number(match[1]), Number(match[2])];
+            if (dimensions.some(n => !Number.isSafeInteger(n) || n <= 0 || n % 8 !== 0)) { return undefined; }
+            const resize = (n: number) => {
+                const units = n / 8 * scale;
+                const floor = Math.floor(units);
+                return (units - floor === 0.5 ? floor + floor % 2 : Math.round(units)) * 8;
+            };
+            const [width, height] = dimensions.map(resize);
+            return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 ? `${width} x ${height}` : undefined;
+        }
+
         if (obj.class_type === "HaDeSMossLatent") {
             // Python 的 round 在恰好一半時採偶數捨入。
             const snap16 = (n: number) => {
