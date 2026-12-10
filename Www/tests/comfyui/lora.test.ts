@@ -2,6 +2,33 @@ import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
 describe("getComfyui：LoRA 節點", () => {
+    // 動態群組依索引顯示啟用且非零的模型 LoRA，無效資料不影響其他項目。
+    it("解析 ComfyUI 原生模型 LoRA 堆疊", () => {
+        const graph = { "1": { class_type: "LoadLoraModel", inputs: {
+            "loras.2.lora_name": "second.safetensors", "loras.2.strength": -0.5, "loras.2.enabled": true,
+            "loras.0.lora_name": "first.safetensors", "loras.0.strength": 0.1 + 0.2, "loras.0.enabled": true,
+            "loras.1.lora_name": "disabled.safetensors", "loras.1.strength": 1, "loras.1.enabled": false,
+            "loras.3.lora_name": "zero.safetensors", "loras.3.strength": 0, "loras.3.enabled": true,
+            "loras.4.lora_name": "unknown.safetensors", "loras.4.strength": ["2", 0], "loras.4.enabled": true,
+            "loras.5.lora_name": "missing.safetensors", "loras.5.strength": 1,
+        } } };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [
+            { title: "first.safetensors", text: "Model Strength: 0.3" },
+            { title: "second.safetensors", text: "Model Strength: -0.5" },
+        ] }]);
+    });
+
+    // 文字編碼器版本使用相同群組格式，但強度只套用於 CLIP。
+    it("解析 ComfyUI 原生文字編碼器 LoRA 堆疊", () => {
+        const graph = { "1": { class_type: "LoadLoraTextEncoder", inputs: {
+            "loras.0.lora_name": "text.safetensors", "loras.0.strength": 0.8, "loras.0.enabled": true,
+            "loras.1.lora_name": "off.safetensors", "loras.1.strength": 1, "loras.1.enabled": false,
+        } } };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "LoRA", sort: 10000, data: [
+            { title: "text.safetensors", text: "Clip Strength: 0.8" },
+        ] }]);
+    });
+
     // UltimateLoraLoader 將啟用狀態及獨立權重放在 JSON 字串，未連接 CLIP 時不套用其權重。
     it("解析 UltimateLoraLoader 的啟用項目及模型權重", () => {
         const graph = { "1": { class_type: "UltimateLoraLoader", inputs: { loras_data: JSON.stringify([

@@ -1285,6 +1285,23 @@ export function getComfyui(jsonStr: string) {
 
         }
 
+        // ComfyUI 原生 LoRA 堆疊將動態群組展開為 loras.<索引>.<欄位>。
+        else if (classType === "LoadLoraModel" || classType === "LoadLoraTextEncoder") {
+            const indices = Object.keys(intputs)
+                .map(key => /^loras\.(0|[1-9]\d*)\.lora_name$/.exec(key)?.[1])
+                .filter((index): index is string => index !== undefined)
+                .sort((a, b) => Number(a) - Number(b));
+            for (const index of indices) {
+                const prefix = `loras.${index}.`;
+                const name = intputs[prefix + "lora_name"];
+                const strength = intputs[prefix + "strength"];
+                if (typeof name !== "string" || !name || intputs[prefix + "enabled"] !== true
+                    || typeof strength !== "number" || !Number.isFinite(strength) || strength === 0) { continue; }
+                const label = classType === "LoadLoraModel" ? "Model Strength" : "Clip Strength";
+                arLora.push({ title: name, text: Lib.stringifyWithNewlines({ [label]: toFixedPrecision(strength) }, true, true) });
+            }
+        }
+
         // UltimateLoraLoader 的各項 LoRA 存在 loras_data JSON 字串中。
         else if (classType === "UltimateLoraLoader") {
             if (typeof intputs.loras_data !== "string") { return; }
