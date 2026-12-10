@@ -327,7 +327,7 @@ export function getComfyui(jsonStr: string) {
             );
         }
         else if (obj.class_type === "ConditioningConcat") {
-            return getConcatenatedPrompts(["conditioning_to", "conditioning_from"], key, searchKeys);
+            return getConcatenatedPrompts(["conditioning_to", "conditioning_from"], key, searchKeys, "", { orderedKeys: true });
         }
         else if (obj.class_type === "ConditioningCombine") {
             // 兩組 conditioning 分開保留，不能丟棄第二組。

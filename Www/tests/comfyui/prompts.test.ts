@@ -12,6 +12,17 @@ it("依輸入順序顯示 ConditioningCombine 的兩組提示詞", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "apple\nleaves" }]);
 });
 
+// conditioning_to 在前、conditioning_from 在後，不能受 JSON 屬性順序影響。
+it("依節點定義順序追蹤 ConditioningConcat", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ConditioningConcat", inputs: { conditioning_from: ["4", 0], conditioning_to: ["3", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "appleleaves" }]);
+});
+
 // ConditioningAverage 混合編碼結果，必須保留兩個來源與各自權重。
 it("顯示 ConditioningAverage 的來源及權重", () => {
     const graph = {
