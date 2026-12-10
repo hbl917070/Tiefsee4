@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// MOSS 編輯節點的指令可連接字串；參考圖上的文字不可當成指令。
+it("讀取 TextEncodeMOSSImageEdit 的編輯指令", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "TextEncodeMOSSImageEdit", inputs: { prompt: ["3", 0], "images.image_0": ["4", 0] } },
+        "3": { class_type: "PrimitiveString", inputs: { value: "change the color" } },
+        "4": { class_type: "Unknown", inputs: { prompt: "unrelated" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "change the color" }]);
+});
+
 // Qwen 圖像編輯節點只應讀取 prompt，包含直接輸入與連接文字的情況。
 it.each(["TextEncodeQwenImageEdit", "TextEncodeQwenImageEditPlus"])("讀取 %s 的編輯指令", classType => {
     const graph = {
