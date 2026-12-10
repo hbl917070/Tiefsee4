@@ -239,6 +239,42 @@ export function getComfyui(jsonStr: string) {
         return text;
     }
 
+    /** 只還原直接使用編輯器狀態的 CreateBoundingBoxes，未知上游資料不猜測。 */
+    function getLayoutElements(link: any): { type: string, bbox: number[], text: string, desc: string, color_palette: string[] }[] | undefined {
+        link = resolveSwitch(link);
+        const node = _json[getItemKey(link)];
+        if (!Array.isArray(link) || link[1] !== 2 || node?.class_type !== "CreateBoundingBoxes") { return undefined; }
+        const inputs = node.inputs;
+        if (!inputs || inputs.bboxes !== undefined) { return undefined; }
+        const width = getMossValue(inputs.width);
+        const height = getMossValue(inputs.height);
+        const boxes = inputs.editor_state?.__value__ ?? inputs.editor_state;
+        if (typeof width !== "number" || !Number.isFinite(width) || width <= 0 || typeof height !== "number" || !Number.isFinite(height) || height <= 0 || !Array.isArray(boxes)) { return undefined; }
+        const grid = (v: number) => {
+            const scaled = v * 1000;
+            const floor = Math.floor(scaled);
+            return Math.max(0, Math.min(1000, scaled - floor === 0.5 ? floor + floor % 2 : Math.round(scaled)));
+        };
+        const elements: { type: string, bbox: number[], text: string, desc: string, color_palette: string[] }[] = [];
+        for (const box of boxes) {
+            if (!box || typeof box !== "object" || Array.isArray(box)) { return undefined; }
+            const coords = [box.x ?? 0, box.y ?? 0, box.width ?? 0, box.height ?? 0];
+            if (coords.some(v => typeof v !== "number" || !Number.isFinite(v))) { return undefined; }
+            const [x, y, w, h] = coords;
+            const meta = box.metadata ?? {};
+            if (typeof meta !== "object" || Array.isArray(meta)) { return undefined; }
+            const desc = meta.desc ?? "";
+            const text = meta.text ?? "";
+            const palette = meta.palette ?? [];
+            if (typeof desc !== "string" || typeof text !== "string" || !Array.isArray(palette)) { return undefined; }
+            const x1 = grid(x / width), x2 = grid((x / width) + (w / width));
+            const y1 = grid(y / height), y2 = grid((y / height) + (h / height));
+            elements.push({ type: meta.type === "text" ? "text" : "obj", bbox: [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)], text, desc,
+                color_palette: palette.filter((v: any) => typeof v === "string" && v).map((v: string) => v.toUpperCase()).slice(0, 5) });
+        }
+        return elements;
+    }
+
     /**
      * 取得提示詞
      * @param key 目標節點的 key
@@ -310,6 +346,29 @@ export function getComfyui(jsonStr: string) {
 
         if (obj.class_type === "ImpactWildcardProcessor") {
             return getImpactWildcardText(inputs, searchKeys, allowNumber);
+        }
+
+        if (obj.class_type === "MOSSImageLayoutPrompt") {
+            const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
+            const elements = getLayoutElements(inputs.element);
+            const width = getMossValue(inputs.width), height = getMossValue(inputs.height);
+            const characters = inputs.character_boxes ?? "";
+            if (prompt === undefined || elements === undefined || typeof width !== "number" || !Number.isSafeInteger(width) || width <= 0
+                || typeof height !== "number" || !Number.isSafeInteger(height) || height <= 0 || typeof characters !== "string") { return undefined; }
+            if (elements.length === 0) { return prompt; }
+            const selected = new Set((characters.match(/\d+/g) ?? []).map(Number));
+            const items = elements.map((element, i) => {
+                const label = element.type === "text" ? "text" : selected.has(i + 1) ? "character" : "object";
+                const item: any = { label, caption: element.desc };
+                if (label === "text") { item.text = element.text; }
+                if (element.color_palette.length) { item.palette = element.color_palette; }
+                const [y0, x0, y1, x1] = element.bbox;
+                const pixel = (v: number, size: number) => Number((v * size / 1000).toFixed(9));
+                item.bbox = [Math.floor(pixel(y0, height)) - Math.floor(height / 2), Math.floor(pixel(x0, width)) - Math.floor(width / 2),
+                    Math.ceil(pixel(y1, height)) - Math.floor(height / 2), Math.ceil(pixel(x1, width)) - Math.floor(width / 2)];
+                return item;
+            });
+            return JSON.stringify({ summary: { caption: prompt.trim() }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
         }
 
         // 處理需要串接字串的節點

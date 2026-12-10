@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// MOSS 會把框選區域與總體描述組成 JSON，不能只顯示總體描述。
+it("還原 MOSSImageLayoutPrompt 的區域提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncode", inputs: { text: ["3", 0] } },
+        "3": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "a red apple on a wooden table", element: ["4", 2], width: 512, height: 512, character_boxes: "" } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [{ x: 64, y: 96, width: 320, height: 320, metadata: { type: "obj", desc: "red apple" } }] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: '{"summary":{"caption":"a red apple on a wooden table"},"items":[{"label":"object","caption":"red apple","bbox":[-160,-192,160,128]}],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}' }]);
+});
+
+// 若區域來自未知上游節點，不能把局部重建的文字當成最終提示詞。
+it("不猜測 MOSS layout 的未知區域", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0], steps: 4 } },
+        "2": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "garden", element: ["3", 0], width: 512, height: 512 } },
+        "3": { class_type: "Unknown", inputs: {} },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "4" }]);
+});
+
+// 文字框、人物框及調色盤皆影響 MOSS 輸出，且字元標記是由一開始的索引決定。
+it("還原 MOSS layout 的文字框、人物框與調色盤", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "  poster  ", element: ["3", 2], width: 1000, height: 1000, character_boxes: "2" } },
+        "3": { class_type: "CreateBoundingBoxes", inputs: { width: 1000, height: 1000, editor_state: [
+            { x: 100, y: 200, width: 300, height: 400, metadata: { type: "text", text: "HELLO", desc: "title", palette: ["#aabbcc"] } },
+            { x: 500, y: 500, width: 100, height: 100, metadata: { desc: "person" } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: '{"summary":{"caption":"poster"},"items":[{"label":"text","caption":"title","text":"HELLO","palette":["#AABBCC"],"bbox":[-300,-400,100,-100]},{"label":"character","caption":"person","bbox":[0,0,100,100]}],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}' }]);
+});
+
 // MOSS 色彩及深度控制會分別輸出正負 conditioning，交叉連線時仍須依端口追蹤。
 it("依 MOSSImageControl 的輸出端口讀取提示詞", () => {
     const graph = {
