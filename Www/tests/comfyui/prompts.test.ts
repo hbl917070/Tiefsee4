@@ -1,6 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// 參考 latent 只添加圖像條件，文字應沿 conditioning 來源追蹤。
+it("沿 ReferenceLatent 的 conditioning 讀取提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ReferenceLatent", inputs: { conditioning: ["3", 0], latent: ["4", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+        "4": { class_type: "Unknown", inputs: { prompt: "unrelated" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "garden" }]);
+});
+
+// 缺少 conditioning 時，不得把參考 latent 上游的文字當成提示詞。
+it("不從 ReferenceLatent 的圖片來源猜測提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0], steps: 4 } },
+        "2": { class_type: "ReferenceLatent", inputs: { latent: ["3", 0] } },
+        "3": { class_type: "Unknown", inputs: { prompt: "unrelated" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "4" }]);
+});
+
 // Z-Image Omni 的文字與參考圖片分開，不能用圖片來源替代缺失的 prompt。
 it("讀取 TextEncodeZImageOmni 的編輯指令", () => {
     const graph = {
