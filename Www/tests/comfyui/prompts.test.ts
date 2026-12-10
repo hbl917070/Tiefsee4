@@ -12,6 +12,19 @@ it("依輸入順序顯示 ConditioningCombine 的兩組提示詞", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "apple\nleaves" }]);
 });
 
+// ConditioningAverage 混合編碼結果，必須保留兩個來源與各自權重。
+it("顯示 ConditioningAverage 的來源及權重", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ConditioningAverage", inputs: { conditioning_to: ["3", 0], conditioning_from: ["4", 0], conditioning_to_strength: 0.4 } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "conditioning_to (0.4): apple\nconditioning_from (0.6): leaves" },
+    ]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({

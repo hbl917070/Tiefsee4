@@ -269,6 +269,14 @@ export function getComfyui(jsonStr: string) {
             // 兩組 conditioning 分開保留，不能丟棄第二組。
             return getConcatenatedPrompts(["conditioning_1", "conditioning_2"], key, searchKeys, "\n", { orderedKeys: true });
         }
+        else if (obj.class_type === "ConditioningAverage") {
+            // 這是編碼結果的加權混合，顯示來源及權重，避免當成可還原的文字。
+            const to = getPrompt(getItemKey(inputs.conditioning_to), searchKeys, allowNumber);
+            const from = getPrompt(getItemKey(inputs.conditioning_from), searchKeys, allowNumber);
+            const weight = typeof inputs.conditioning_to_strength === "number" ? inputs.conditioning_to_strength : undefined;
+            if (to === undefined || from === undefined || weight === undefined || !Number.isFinite(weight) || weight < 0 || weight > 1) { return undefined; }
+            return `conditioning_to (${getStringValue(weight)}): ${to}\nconditioning_from (${getStringValue(1 - weight)}): ${from}`;
+        }
         else if (obj.class_type === "JoinStringMulti") {
             return getConcatenatedPrompts("string_", key, searchKeys);
         }
