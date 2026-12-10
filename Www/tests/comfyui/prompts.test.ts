@@ -53,6 +53,15 @@ it("顯示 CLIPTextEncodeFlux 的兩組不同文字", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "clip_l: apple\nt5xxl: green leaves" }]);
 });
 
+// SD3 三個編碼器的文字可以不同，需保留各自來源。
+it("顯示 CLIPTextEncodeSD3 的不同文字", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeSD3", inputs: { clip_l: "apple", clip_g: "table", t5xxl: "sunlight" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "clip_l: apple\nclip_g: table\nt5xxl: sunlight" }]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({

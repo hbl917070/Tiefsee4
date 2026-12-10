@@ -253,6 +253,21 @@ export function getComfyui(jsonStr: string) {
             return `clip_l: ${clip}\nt5xxl: ${t5}`;
         }
 
+        if (obj.class_type === "CLIPTextEncodeSD3") {
+            const fields = ["clip_l", "clip_g", "t5xxl"];
+            const values: { key: string, text: string }[] = [];
+            for (const field of fields) {
+                const value = inputs[field];
+                if (value === undefined) { continue; }
+                const text = typeof value === "string" ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
+                if (text === undefined) { return undefined; }
+                if (text !== "") { values.push({ key: field, text }); }
+            }
+            if (values.length === 0) { return ""; }
+            if (values.every(value => value.text === values[0].text)) { return values[0].text; }
+            return values.map(value => `${value.key}: ${value.text}`).join("\n");
+        }
+
         // 處理需要串接字串的節點
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
