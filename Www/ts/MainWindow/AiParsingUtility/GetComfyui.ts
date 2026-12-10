@@ -750,6 +750,38 @@ export function getComfyui(jsonStr: string) {
         return undefined;
     }
 
+    /** 依已知 latent 輸出端口取得尺寸；圖片來源未知時不猜測。 */
+    function getLatentSize(link: any): string | undefined {
+        link = resolveSwitch(link);
+        if (!Array.isArray(link)) { return undefined; }
+        const node = _json[getItemKey(link)];
+        if (node?.class_type !== "TextEncodeQwenImage21") { return getSize(getItemKey(link)); }
+        if (link[1] !== 2 || !node.inputs) { return undefined; }
+        const inputs = node.inputs;
+        const resolution = getMossValue(inputs.resolution);
+        if (typeof resolution !== "number" || !Number.isSafeInteger(resolution) || resolution < 0 || resolution > 4096) { return undefined; }
+        // Autogrow 的輸入依數字順序處理，第一張參考圖決定 latent 大小。
+        if (inputs.images !== undefined && inputs.images !== null) { return undefined; }
+        const imageKeys = Object.keys(inputs).filter(k => /^images\.image_\d+$/.test(k)).sort((a, b) => Number(a.slice(13)) - Number(b.slice(13)));
+        if (imageKeys.length === 0) {
+            const size = Math.floor((resolution || 1024) / 16) * 16;
+            return size > 0 ? `${size} x ${size}` : undefined;
+        }
+        const image = resolveSwitch(inputs[imageKeys[0]]);
+        const source = _json[getItemKey(image)];
+        if (!Array.isArray(image) || image[1] !== 0 || source?.class_type !== "EmptyImage") { return undefined; }
+        const width = getMossValue(source.inputs?.width), height = getMossValue(source.inputs?.height);
+        if (typeof width !== "number" || !Number.isSafeInteger(width) || width <= 0 || typeof height !== "number" || !Number.isSafeInteger(height) || height <= 0) { return undefined; }
+        const roundEven = (n: number) => {
+            const floor = Math.floor(n);
+            return n - floor === 0.5 ? floor + floor % 2 : Math.round(n);
+        };
+        const ratio = width / height;
+        const w = Math.max(32, roundEven((resolution ? Math.sqrt(resolution * resolution * ratio) : width) / 32) * 32);
+        const h = Math.max(32, roundEven((resolution ? Math.sqrt(resolution * resolution / ratio) : height) / 32) * 32);
+        return Number.isSafeInteger(w) && Number.isSafeInteger(h) ? `${w} x ${h}` : undefined;
+    }
+
     /** VAE 編碼輸入圖片的尺寸，不推定 VAE 的裁切或 latent 尺寸。 */
     function getVaeInputSize(latent: any): string | undefined {
         const encoded = resolveSwitch(latent);
@@ -926,7 +958,7 @@ export function getComfyui(jsonStr: string) {
             const sampler = getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys);
             const scheduler = getPrompt(getItemKey(inputs.sigmas), _schedulerBaseKeys);
             const seed = getPrompt(getItemKey(inputs.noise), _seedBaseKeys, true);
-            const size = getSize(getItemKey(inputs.latent_image));
+            const size = getLatentSize(inputs.latent_image);
             const model = getPrompt(getItemKey(inputs.guider), _modelBaseKeys);
             const guidance = getPrompt(getItemKey(inputs.guider), [..._guidanceBaseKeys, "conditioning"], true);
 
@@ -1234,7 +1266,7 @@ export function getComfyui(jsonStr: string) {
             { title: "Scheduler", text: getStringValue(getMossValue(samplingInputs?.scheduler)) },
             { title: "CFG", text: getStringValue(getMossValue(samplingInputs?.cfg)) },
             { title: "Seed", text: getValue(inputs, _seedBaseKeys, true) },
-            { title: "Size", text: getSize(getItemKey(inputs.latent_image)) },
+            { title: "Size", text: getLatentSize(inputs.latent_image) },
             { title: "Model", text: getValue(inputs, _modelBaseKeys) },
             { title: "Denoise", text: getStringValue(inputs.denoise) },
         ]);
@@ -1274,7 +1306,7 @@ export function getComfyui(jsonStr: string) {
                     { title: "Scheduler", text: getPrompt(sigmas, _schedulerBaseKeys) },
                     { title: "CFG", text: getValue(inputs, _cfgBaseKeys, true) },
                     { title: "Seed", text: inputs.add_noise === false ? undefined : getValue(inputs, _seedBaseKeys, true) },
-                    { title: "Size", text: getSize(getItemKey(inputs.latent_image)) },
+                    { title: "Size", text: getLatentSize(inputs.latent_image) },
                     { title: "Input image size", text: getVaeInputSize(inputs.latent_image) },
                     { title: "Model", text: getValue(inputs, _modelBaseKeys) },
                     { title: "Denoise", text: getPrompt(sigmas, _denoiseBaseKeys, true) },
@@ -1337,7 +1369,7 @@ export function getComfyui(jsonStr: string) {
             let scheduler = getValue(inputs, _schedulerBaseKeys, false);
             let cfg = getValue(inputs, _cfgBaseKeys, true);
             let seed = getValue(inputs, _seedBaseKeys, true);
-            let size = getSize(getItemKey(inputs.latent_image));
+            let size = getLatentSize(inputs.latent_image);
             let model = getValue(inputs, _modelBaseKeys, false);
             let denoise = getValue(inputs, _denoiseBaseKeys, true);
 

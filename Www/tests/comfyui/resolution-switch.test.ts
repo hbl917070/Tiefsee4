@@ -1,6 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// Qwen 2.1 的第三個輸出是 latent；無參考圖時解析其解析度或零值預設。
+it.each([[512, "512 x 512"], [0, "1024 x 1024"]])("讀取 Qwen 2.1 文生圖尺寸 %s", (resolution, expected) => {
+    const graph = {
+        "1": { class_type: "SamplerCustomAdvanced", inputs: { latent_image: ["2", 2] } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { resolution } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: expected }]);
+});
+
+// 參考圖的寬高與 resolution 共同決定 latent 尺寸。
+it("依 Qwen 2.1 已知參考圖比例計算尺寸", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { latent_image: ["2", 2] } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { resolution: 512, "images.image_1": ["3", 0] } },
+        "3": { class_type: "EmptyImage", inputs: { width: 768, height: 512 } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "640 x 416" }]);
+});
+
+// 讀不到參考圖尺寸時不能改用 resolution 猜成正方形。
+it("不猜測 Qwen 2.1 未知參考圖尺寸", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { latent_image: ["2", 2], steps: 8 } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { resolution: 512, "images.image_1": ["3", 0] } },
+        "3": { class_type: "LoadImage", inputs: { image: "input.png" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
+});
+
 describe("getComfyui：解析尺寸與 Switch", () => {
     // 依樣本的寬、高輸出端口追蹤 ResolutionSelector，不從無關節點取尺寸。
     it("計算 ResolutionSelector 連接的 latent 尺寸", () => {
