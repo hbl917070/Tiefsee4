@@ -288,6 +288,14 @@ export function getComfyui(jsonStr: string) {
             return values.map(value => `${value.key}: ${value.text}`).join("\n");
         }
 
+        if (obj.class_type === "ImpactWildcardProcessor") {
+            const value = inputs.populated_text;
+            const text = typeof value === "string" ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
+            // 執行時仍會展開 wildcard 和註解；無法重現其結果時不猜測。
+            if (text === undefined || text.includes("{") || text.includes("__") || /^\s*#/m.test(text)) { return undefined; }
+            return text;
+        }
+
         // 處理需要串接字串的節點
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);

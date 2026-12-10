@@ -62,6 +62,21 @@ it("顯示 CLIPTextEncodeSD3 的不同文字", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "clip_l: apple\nclip_g: table\nt5xxl: sunlight" }]);
 });
 
+// ImpactWildcardProcessor 對純文字直接輸出，但執行時仍可能展開 wildcard。
+it.each([
+    ["apple on a table", "apple on a table"],
+    ["{apple|orange}", undefined],
+    ["__fruit__", undefined],
+    ["apple\n# comment\nleaves", undefined],
+])("安全處理 ImpactWildcardProcessor 輸入 %#", (input, expected) => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ImpactWildcardProcessor", inputs: { populated_text: input, mode: "fixed", seed: 123 } },
+    };
+    const result = getComfyui(JSON.stringify(graph));
+    expect(result[0]?.data.find(item => item.title === "Prompt")?.text).toBe(expected);
+});
+
 // ControlNet 兩個輸出分別沿正、負輸入追蹤，即使接線交叉也不可只看欄位名稱。
 it("依 ControlNetApplyAdvanced 的輸出端口讀取 conditioning", () => {
     const graph = {
