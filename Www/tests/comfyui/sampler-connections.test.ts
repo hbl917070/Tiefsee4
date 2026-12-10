@@ -2,6 +2,30 @@ import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
 describe("getComfyui：採樣節點的完整連線", () => {
+    // 自訂採樣器的步數、排程器和降噪強度位於 BasicScheduler。
+    it("讀取 SamplerCustom 與 BasicScheduler 的採樣設定", () => {
+        const graph = {
+            "1": { class_type: "SamplerCustom", inputs: { model: ["2", 0], positive: ["3", 0], negative: ["4", 0], sampler: ["5", 0], sigmas: ["6", 0], latent_image: ["7", 0], cfg: 4, noise_seed: 123 } },
+            "2": { class_type: "UNETLoader", inputs: { unet_name: "model" } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "4": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+            "5": { class_type: "KSamplerSelect", inputs: { sampler_name: "euler" } },
+            "6": { class_type: "BasicScheduler", inputs: { scheduler: "normal", steps: 8, denoise: 0.75 } },
+            "7": { class_type: "EmptyLatentImage", inputs: { width: 512, height: 768 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" },
+            { title: "Steps", text: "8" }, { title: "Sampler", text: "euler" }, { title: "Scheduler", text: "normal" },
+            { title: "CFG", text: "4" }, { title: "Seed", text: "123" }, { title: "Size", text: "512 x 768" },
+            { title: "Model", text: "model" }, { title: "Denoise", text: "0.75" },
+        ]);
+    });
+
+    // 關閉 add_noise 時該節點不使用 noise_seed。
+    it("不顯示 SamplerCustom 停用的噪聲種子", () => {
+        const graph = { "1": { class_type: "SamplerCustom", inputs: { add_noise: false, noise_seed: 42, cfg: 4 } } };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "CFG", text: "4" }]);
+    });
     // 依實際生成圖片的連線結構，區分主模型及 refiner 的提示詞與模型。
     it("分別讀取 MaskDetailerPipe 的主 pipe 與 refiner pipe", () => {
         const graph = {

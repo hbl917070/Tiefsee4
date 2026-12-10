@@ -1039,6 +1039,7 @@ export function getComfyui(jsonStr: string) {
         "HaDeSMossKSampler",
         "KSampler",
         "KSamplerAdvanced",
+        "SamplerCustom",
         "KSampler (Efficient)",
         "KSampler Adv. (Efficient)",
         "KSampler SDXL (Eff.)",
@@ -1056,6 +1057,24 @@ export function getComfyui(jsonStr: string) {
 
             // 如果指定了節點名稱，則只處理該節點
             if (nodeName !== null && classType !== nodeName) { return; }
+
+            if (classType === "SamplerCustom") {
+                if (nodeName === null) { return; }
+                const sigmas = getItemKey(inputs.sigmas);
+                retPush(classType, [
+                    { title: "Prompt", text: getPrompt(getItemKey(inputs.positive), _promptBaseKeys) },
+                    { title: "Negative prompt", text: getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys) },
+                    { title: "Steps", text: getPrompt(sigmas, _stepsBaseKeys, true) },
+                    { title: "Sampler", text: getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys) },
+                    { title: "Scheduler", text: getPrompt(sigmas, _schedulerBaseKeys) },
+                    { title: "CFG", text: getValue(inputs, _cfgBaseKeys, true) },
+                    { title: "Seed", text: inputs.add_noise === false ? undefined : getValue(inputs, _seedBaseKeys, true) },
+                    { title: "Size", text: getSize(getItemKey(inputs.latent_image)) },
+                    { title: "Model", text: getValue(inputs, _modelBaseKeys) },
+                    { title: "Denoise", text: getPrompt(sigmas, _denoiseBaseKeys, true) },
+                ]);
+                return;
+            }
 
             if (classType === "MaskDetailerPipe") {
                 if (nodeName === null) { return; }
