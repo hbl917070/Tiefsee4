@@ -1048,6 +1048,11 @@ export function getComfyui(jsonStr: string) {
             if (classType === "MaskDetailerPipe") {
                 if (nodeName === null) { return; }
                 const pipe = getItemKey(inputs.basic_pipe);
+                const refinerLink = resolveSwitch(inputs.refiner_basic_pipe_opt);
+                const refinerNode = _json[getItemKey(refinerLink)];
+                // 只解析已確認輸出語意的 pipe，避免模糊追蹤誤讀其他欄位。
+                const refiner = Array.isArray(refinerLink) && refinerLink[1] === 0 && refinerNode?.class_type === "ToBasicPipe"
+                    ? refinerNode.inputs : undefined;
                 retPush(classType, [
                     { title: "Prompt", text: getPrompt(pipe, _promptBaseKeys) },
                     { title: "Negative prompt", text: getPrompt(pipe, _negativePromptBaseKeys) },
@@ -1059,6 +1064,10 @@ export function getComfyui(jsonStr: string) {
                     { title: "Model", text: getPrompt(pipe, _modelBaseKeys) },
                     { title: "Denoise", text: getStringValue(inputs.denoise) },
                     { title: "VAE", text: getPrompt(pipe, _vaeBaseKeys) },
+                    { title: "Refiner prompt", text: getPrompt(getItemKey(refiner?.positive), _promptBaseKeys) },
+                    { title: "Refiner negative prompt", text: getPrompt(getItemKey(refiner?.negative), _negativePromptBaseKeys) },
+                    { title: "Refiner model", text: getPrompt(getItemKey(refiner?.model), _modelBaseKeys) },
+                    { title: "Refiner ratio", text: refiner === undefined ? undefined : getStringValue(inputs.refiner_ratio) },
                 ]);
                 return;
             }

@@ -2,10 +2,75 @@ import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
 describe("getComfyui：採樣節點的完整連線", () => {
+    // 依實際生成圖片的連線結構，區分主模型及 refiner 的提示詞與模型。
+    it("分別讀取 MaskDetailerPipe 的主 pipe 與 refiner pipe", () => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["2", 0], refiner_basic_pipe_opt: ["3", 0], refiner_ratio: 0.5, steps: 8 } },
+            "2": { class_type: "ToBasicPipe", inputs: { model: ["4", 0], positive: ["6", 0], negative: ["7", 0] } },
+            "3": { class_type: "ToBasicPipe", inputs: { model: ["5", 0], positive: ["8", 0], negative: ["9", 0] } },
+            "4": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "base.safetensors" } },
+            "5": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: "refiner.safetensors" } },
+            "6": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "7": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+            "8": { class_type: "CLIPTextEncode", inputs: { text: "detailed leaves" } },
+            "9": { class_type: "CLIPTextEncode", inputs: { text: "distorted" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "MaskDetailerPipe", sort: 9994, data: [
+            { title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" },
+            { title: "Steps", text: "8" }, { title: "Model", text: "base.safetensors" },
+            { title: "Refiner prompt", text: "detailed leaves" }, { title: "Refiner negative prompt", text: "distorted" },
+            { title: "Refiner model", text: "refiner.safetensors" }, { title: "Refiner ratio", text: "0.5" },
+        ] }]);
+    });
+
+    // 即使兩階段使用相同提示詞，仍需保留 refiner 欄位以標示其設定。
+    it("保留與主 pipe 相同的 refiner 提示詞", () => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["2", 0], refiner_basic_pipe_opt: ["2", 0], refiner_ratio: 0 } },
+            "2": { class_type: "ToBasicPipe", inputs: { positive: ["3", 0], negative: ["4", 0] } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "4": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+        };
+        const data = getComfyui(JSON.stringify(graph))[0].data;
+        expect(data).toContainEqual({ title: "Prompt", text: "garden" });
+        expect(data).toContainEqual({ title: "Refiner prompt", text: "garden" });
+        expect(data).toContainEqual({ title: "Refiner negative prompt", text: "blur" });
+        expect(data).toContainEqual({ title: "Refiner ratio", text: "0" });
+        expect(data.some(item => item.title === "Refiner model")).toBe(false);
+    });
+
+    // 無法確定 pipe 的輸出語意或連線端口時，不應猜測 refiner 資料。
+    it.each([
+        [{ class_type: "UnknownPipe", inputs: { positive: ["3", 0], model: ["3", 0] } }, 0],
+        [{ class_type: "ToBasicPipe", inputs: { positive: ["3", 0], model: ["3", 0] } }, 1],
+    ])("忽略未知 refiner pipe 或不支援的輸出端口 %#", (pipe, port) => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { refiner_basic_pipe_opt: ["2", port], refiner_ratio: 0.5, steps: 8 } },
+            "2": pipe,
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
+    });
+
+    // 經過 switch 時，只能讀取選中的 refiner pipe。
+    it("追蹤切換節點選中的 refiner pipe", () => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { refiner_basic_pipe_opt: ["2", 0], refiner_ratio: 0.5 } },
+            "2": { class_type: "ComfySwitchNode", inputs: { switch: true, on_true: ["3", 0], on_false: ["4", 0] } },
+            "3": { class_type: "ToBasicPipe", inputs: { positive: ["5", 0] } },
+            "4": { class_type: "ToBasicPipe", inputs: { positive: ["6", 0] } },
+            "5": { class_type: "CLIPTextEncode", inputs: { text: "selected" } },
+            "6": { class_type: "CLIPTextEncode", inputs: { text: "ignored" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Refiner prompt", text: "selected" }, { title: "Refiner ratio", text: "0.5" },
+        ]);
+    });
+
     // 遮罩重繪節點的提示詞、模型與 VAE 來自 pipe，採樣設定來自節點本身。
     it("讀取 MaskDetailerPipe 的 pipe 與採樣參數", () => {
         const graph = {
-            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["2", 0], seed: 7, steps: 20, cfg: 4.5, sampler_name: "euler", scheduler: "normal", denoise: 0.8 } },
+            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["2", 0], refiner_ratio: 0.2, seed: 7, steps: 20, cfg: 4.5, sampler_name: "euler", scheduler: "normal", denoise: 0.8 } },
             "2": { class_type: "ToBasicPipe", inputs: { model: ["3", 0], vae: ["4", 0], positive: ["5", 0], negative: ["6", 0] } },
             "3": { class_type: "UNETLoader", inputs: { unet_name: "model.safetensors" } },
             "4": { class_type: "VAELoader", inputs: { vae_name: "vae.safetensors" } },
