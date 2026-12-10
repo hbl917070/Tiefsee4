@@ -1031,11 +1031,12 @@ export function getComfyui(jsonStr: string) {
         "KSampler Adv. (Efficient)",
         "KSampler SDXL (Eff.)",
         "FaceDetailer",
+        "MaskDetailerPipe",
         "UltimateSDUpscale",
     ];
 
     // 相容模式在細節修復及放大節點之前處理。
-    [...nodeNames.slice(0, -2), null, ...nodeNames.slice(-2)].forEach(nodeName => {
+    [...nodeNames.slice(0, -3), null, ...nodeNames.slice(-3)].forEach(nodeName => {
 
         foreachNode((item, inputs, classType) => {
 
@@ -1043,6 +1044,24 @@ export function getComfyui(jsonStr: string) {
 
             // 如果指定了節點名稱，則只處理該節點
             if (nodeName !== null && classType !== nodeName) { return; }
+
+            if (classType === "MaskDetailerPipe") {
+                if (nodeName === null) { return; }
+                const pipe = getItemKey(inputs.basic_pipe);
+                retPush(classType, [
+                    { title: "Prompt", text: getPrompt(pipe, _promptBaseKeys) },
+                    { title: "Negative prompt", text: getPrompt(pipe, _negativePromptBaseKeys) },
+                    { title: "Steps", text: getStringValue(inputs.steps) },
+                    { title: "Sampler", text: getStringValue(inputs.sampler_name) },
+                    { title: "Scheduler", text: getStringValue(inputs.scheduler) },
+                    { title: "CFG", text: getStringValue(inputs.cfg) },
+                    { title: "Seed", text: getStringValue(inputs.seed) },
+                    { title: "Model", text: getPrompt(pipe, _modelBaseKeys) },
+                    { title: "Denoise", text: getStringValue(inputs.denoise) },
+                    { title: "VAE", text: getPrompt(pipe, _vaeBaseKeys) },
+                ]);
+                return;
+            }
 
             inputs.positive = inputs.positive || inputs.sdxl_tuple;
             inputs.negative = inputs.negative || inputs.sdxl_tuple;

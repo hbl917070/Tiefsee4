@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
 describe("getComfyui：採樣節點的完整連線", () => {
+    // 遮罩重繪節點的提示詞、模型與 VAE 來自 pipe，採樣設定來自節點本身。
+    it("讀取 MaskDetailerPipe 的 pipe 與採樣參數", () => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["2", 0], seed: 7, steps: 20, cfg: 4.5, sampler_name: "euler", scheduler: "normal", denoise: 0.8 } },
+            "2": { class_type: "ToBasicPipe", inputs: { model: ["3", 0], vae: ["4", 0], positive: ["5", 0], negative: ["6", 0] } },
+            "3": { class_type: "UNETLoader", inputs: { unet_name: "model.safetensors" } },
+            "4": { class_type: "VAELoader", inputs: { vae_name: "vae.safetensors" } },
+            "5": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "6": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))).toEqual([{ nodeTitle: "MaskDetailerPipe", sort: 9994, data: [
+            { title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" },
+            { title: "Steps", text: "20" }, { title: "Sampler", text: "euler" }, { title: "Scheduler", text: "normal" },
+            { title: "CFG", text: "4.5" }, { title: "Seed", text: "7" }, { title: "Model", text: "model.safetensors" },
+            { title: "Denoise", text: "0.8" }, { title: "VAE", text: "vae.safetensors" },
+        ] }]);
+    });
+
     // 依實際 BasicPipe 樣本的連線形狀，驗證正負提示詞、模型、VAE 與採樣參數。
     it("從 ImpactKSamplerBasicPipe 的 basic_pipe 讀取各欄位", () => {
         const graph = {

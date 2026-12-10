@@ -67,6 +67,23 @@ describe("getComfyui：排序與去重", () => {
         ]);
     });
 
+    // 遮罩重繪即使排在 JSON 前面，也不應搶走一般採樣節點的重複提示詞。
+    it("先處理採樣節點，再處理 MaskDetailerPipe", () => {
+        const graph = {
+            "1": { class_type: "MaskDetailerPipe", inputs: { basic_pipe: ["3", 0], steps: 12 } },
+            "2": { class_type: "KSampler", inputs: { positive: ["4", 0], negative: ["5", 0], steps: 20 } },
+            "3": { class_type: "ToBasicPipe", inputs: { positive: ["4", 0], negative: ["5", 0] } },
+            "4": { class_type: "Text", inputs: { text: "garden" } },
+            "5": { class_type: "Text", inputs: { text: "blur" } },
+        };
+        const result = getComfyui(JSON.stringify(graph));
+        expect(result.map(item => item.nodeTitle)).toEqual(["KSampler", "MaskDetailerPipe"]);
+        expect(result.map(item => item.data)).toEqual([
+            [{ title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" }, { title: "Steps", text: "20" }],
+            [{ title: "Steps", text: "12" }],
+        ]);
+    });
+
     // 類別順序由解析器遍歷規則決定，不因 JSON 節點 ID 或提示詞長度而跨類別移動。
     it("維持不同採樣類別的群組順序", () => {
         const graph = {
