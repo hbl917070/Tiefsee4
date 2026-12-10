@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// FLUX 3 會把正規化框選資料接在提示詞之後，空框則保留原文。
+it("還原 Flux3LayoutPrompt 的區域提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncode", inputs: { text: ["3", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "a red apple on a table", element: ["4", 2] } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [{ x: 64, y: 96, width: 320, height: 320, metadata: { type: "obj", desc: "red apple" } }] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: 'a red apple on a table [{"id": "obj_1", "bbox": [188, 125, 812, 750], "desc": "red apple"}]' }]);
+});
+
 // MOSS 會把框選區域與總體描述組成 JSON，不能只顯示總體描述。
 it("還原 MOSSImageLayoutPrompt 的區域提示詞", () => {
     const graph = {

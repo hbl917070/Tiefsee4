@@ -371,6 +371,18 @@ export function getComfyui(jsonStr: string) {
             return JSON.stringify({ summary: { caption: prompt.trim() }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
         }
 
+        if (obj.class_type === "Flux3LayoutPrompt") {
+            const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
+            const elements = getLayoutElements(inputs.element);
+            if (prompt === undefined || elements === undefined) { return undefined; }
+            if (elements.length === 0) { return prompt; }
+            const rows = elements.map((element, i) => {
+                const desc = element.type === "text" && element.text ? `${element.desc} "${element.text}"`.trim() : element.desc;
+                return `{"id": ${JSON.stringify(`obj_${i + 1}`)}, "bbox": [${element.bbox.join(", ")}], "desc": ${JSON.stringify(desc)}}`;
+            });
+            return `${prompt.trimEnd()} [${rows.join(", ")}]`;
+        }
+
         // 處理需要串接字串的節點
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
