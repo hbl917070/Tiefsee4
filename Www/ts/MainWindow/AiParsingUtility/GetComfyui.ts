@@ -787,10 +787,12 @@ export function getComfyui(jsonStr: string) {
     // SamplerCustomAdvanced
     foreachNode((item, inputs, classType) => {
         if (classType === "SamplerCustomAdvanced") {
-            const prompt = getPrompt(getItemKey(inputs.guider), _promptBaseKeys);
             // BasicGuider 只有正向 conditioning，不能透過相容模式推測負向提示詞。
             const guider = _json[getItemKey(resolveSwitch(inputs.guider))];
-            const negative = guider?.class_type === "BasicGuider" ? undefined : getPrompt(getItemKey(inputs.guider), _negativePromptBaseKeys);
+            const cfgGuider = guider?.class_type === "CFGGuider" ? guider.inputs : undefined;
+            const prompt = cfgGuider ? getConditioningPrompt(cfgGuider.positive, _promptBaseKeys) : getPrompt(getItemKey(inputs.guider), _promptBaseKeys);
+            const negative = guider?.class_type === "BasicGuider" ? undefined : cfgGuider
+                ? getConditioningPrompt(cfgGuider.negative, _negativePromptBaseKeys) : getPrompt(getItemKey(inputs.guider), _negativePromptBaseKeys);
             const steps = getPrompt(getItemKey(inputs.sigmas), _stepsBaseKeys, true);
             const sampler = getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys);
             const scheduler = getPrompt(getItemKey(inputs.sigmas), _schedulerBaseKeys);
@@ -805,6 +807,7 @@ export function getComfyui(jsonStr: string) {
                 { title: "Steps", text: steps },
                 { title: "Sampler", text: sampler },
                 { title: "Scheduler", text: scheduler },
+                { title: "CFG", text: getValue(cfgGuider, _cfgBaseKeys, true) },
                 { title: "Seed", text: seed },
                 { title: "Size", text: size },
                 { title: "Model", text: model },

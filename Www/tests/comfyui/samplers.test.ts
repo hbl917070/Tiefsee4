@@ -75,6 +75,19 @@ describe("getComfyui：採樣節點", () => {
         ]);
     });
 
+    // CFGGuider 的正負條件與 CFG 應從各自的輸入讀取。
+    it("讀取 CFGGuider 的正負提示詞與 CFG", () => {
+        const graph = {
+            "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+            "2": { class_type: "CFGGuider", inputs: { positive: ["3", 0], negative: ["4", 0], cfg: 4.5 } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "4": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Prompt", text: "garden" }, { title: "Negative prompt", text: "blur" }, { title: "CFG", text: "4.5" },
+        ]);
+    });
+
     it("解析 SamplerCustomAdvanced 的分離輸入", () => {
         const graph = {
             "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0], sigmas: ["3", 0], sampler: ["4", 0], noise: ["5", 0] } },
