@@ -44,6 +44,15 @@ it("合併 CLIPTextEncodeSDXL 相同的文字", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "apple" }]);
 });
 
+// Flux 的 CLIP 與 T5 可使用不同文字，兩者都影響 conditioning。
+it("顯示 CLIPTextEncodeFlux 的兩組不同文字", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeFlux", inputs: { clip_l: "apple", t5xxl: "green leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "clip_l: apple\nt5xxl: green leaves" }]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({

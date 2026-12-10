@@ -242,6 +242,17 @@ export function getComfyui(jsonStr: string) {
             return `text_g: ${global}\ntext_l: ${local}`;
         }
 
+        if (obj.class_type === "CLIPTextEncodeFlux") {
+            const read = (value: any): string | undefined => typeof value === "string"
+                ? value : getPrompt(getItemKey(value), [...searchKeys, "value"], allowNumber);
+            const clip = inputs.clip_l === undefined ? "" : read(inputs.clip_l);
+            const t5 = inputs.t5xxl === undefined ? "" : read(inputs.t5xxl);
+            if (clip === undefined || t5 === undefined) { return undefined; }
+            if (!clip || clip === t5) { return t5; }
+            if (!t5) { return clip; }
+            return `clip_l: ${clip}\nt5xxl: ${t5}`;
+        }
+
         // 處理需要串接字串的節點
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
