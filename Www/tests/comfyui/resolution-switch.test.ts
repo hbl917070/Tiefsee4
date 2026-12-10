@@ -30,6 +30,26 @@ it("不猜測 Qwen 2.1 未知參考圖尺寸", () => {
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
 });
 
+// 多個參考圖按插槽數字排序；resolution 為零時使用第一張圖的尺寸並四捨五入至 32。
+it("使用 Qwen 2.1 數字順序第一張參考圖", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { latent_image: ["2", 2] } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { resolution: 0, "images.image_10": ["4", 0], "images.image_2": ["3", 0] } },
+        "3": { class_type: "EmptyImage", inputs: { width: 528, height: 560 } },
+        "4": { class_type: "EmptyImage", inputs: { width: 1024, height: 768 } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "512 x 576" }]);
+});
+
+// 第 0 和第 1 個輸出是 conditioning，不能當作 latent 尺寸來源。
+it("忽略 Qwen 2.1 非 latent 輸出的尺寸", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { latent_image: ["2", 0], steps: 8 } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { resolution: 512 } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
+});
+
 describe("getComfyui：解析尺寸與 Switch", () => {
     // 依樣本的寬、高輸出端口追蹤 ResolutionSelector，不從無關節點取尺寸。
     it("計算 ResolutionSelector 連接的 latent 尺寸", () => {
