@@ -88,6 +88,21 @@ describe("getComfyui：採樣節點", () => {
         ]);
     });
 
+    // DualCFGGuider 使用兩組正向條件與獨立的 CFG 權重。
+    it("讀取 DualCFGGuider 的三組條件與設定", () => {
+        const graph = {
+            "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+            "2": { class_type: "DualCFGGuider", inputs: { cond1: ["3", 0], cond2: ["4", 0], negative: ["5", 0], cfg_conds: 4, cfg_cond2_negative: 3, style: "regular" } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "garden" } },
+            "4": { class_type: "CLIPTextEncode", inputs: { text: "sunlight" } },
+            "5": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Prompt", text: "garden" }, { title: "Prompt 2", text: "sunlight" }, { title: "Negative prompt", text: "blur" },
+            { title: "CFG conditions", text: "4" }, { title: "CFG condition 2 negative", text: "3" }, { title: "CFG style", text: "regular" },
+        ]);
+    });
+
     it("解析 SamplerCustomAdvanced 的分離輸入", () => {
         const graph = {
             "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0], sigmas: ["3", 0], sampler: ["4", 0], noise: ["5", 0] } },
