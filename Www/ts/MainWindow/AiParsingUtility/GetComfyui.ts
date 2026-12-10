@@ -211,6 +211,14 @@ export function getComfyui(jsonStr: string) {
             if (!Array.isArray(value)) { break; }
             const key = getItemKey(value);
             const node = _json[key];
+            if (node?.class_type === "TextEncodeQwenImage21") {
+                if (!searchKeys.includes("prompt")) { return undefined; }
+                if (seen.has(key) || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
+                seen.add(key);
+                value = value[1] === 0 ? node.inputs?.prompt : node.inputs?.negative_prompt;
+                if (typeof value === "string") { return value; }
+                continue;
+            }
             if (node?.class_type === "ImpactWildcardEncode" && (value[1] === 2 || value[1] === 3)) {
                 return getImpactWildcardText(node.inputs, searchKeys, allowNumber, true);
             }

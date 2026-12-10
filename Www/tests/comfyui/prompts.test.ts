@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// Qwen Image 2.1 將正負 conditioning 與 latent 分別輸出，不能以輸入欄位名稱猜測端口。
+it("依 TextEncodeQwenImage21 的輸出端口讀取正負提示詞", () => {
+    const graph = {
+        "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+        "2": { class_type: "CFGGuider", inputs: { positive: ["3", 0], negative: ["3", 1], cfg: 2 } },
+        "3": { class_type: "TextEncodeQwenImage21", inputs: { prompt: "red apple", negative_prompt: "blur", resolution: 512 } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+        { title: "Prompt", text: "red apple" }, { title: "Negative prompt", text: "blur" }, { title: "CFG", text: "2" },
+    ]);
+});
+
+// 輸出接線交叉時應顯示實際連接的內容；latent 端口不可當成提示詞。
+it.each([[1, 0, "blur", "red apple"], [2, 1, undefined, "blur"]])("處理 Qwen Image 2.1 輸出端口 %#", (positive, negative, expectedPositive, expectedNegative) => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", positive], negative: ["2", negative] } },
+        "2": { class_type: "TextEncodeQwenImage21", inputs: { prompt: "red apple", negative_prompt: "blur" } },
+    };
+    const data = getComfyui(JSON.stringify(graph))[0]?.data ?? [];
+    expect(data.find(item => item.title === "Prompt")?.text).toBe(expectedPositive);
+    expect(data.find(item => item.title === "Negative prompt")?.text).toBe(expectedNegative);
+});
+
 // 內建 ConditioningCombine 將兩組 conditioning 都傳給採樣器。
 it("依輸入順序顯示 ConditioningCombine 的兩組提示詞", () => {
     const graph = {
