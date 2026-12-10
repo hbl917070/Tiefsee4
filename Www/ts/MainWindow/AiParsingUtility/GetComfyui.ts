@@ -261,6 +261,10 @@ export function getComfyui(jsonStr: string) {
         else if (obj.class_type === "ConditioningConcat") {
             return getConcatenatedPrompts(["conditioning_to", "conditioning_from"], key, searchKeys);
         }
+        else if (obj.class_type === "ConditioningCombine") {
+            // 兩組 conditioning 分開保留，不能丟棄第二組。
+            return getConcatenatedPrompts(["conditioning_1", "conditioning_2"], key, searchKeys, "\n", { orderedKeys: true });
+        }
         else if (obj.class_type === "JoinStringMulti") {
             return getConcatenatedPrompts("string_", key, searchKeys);
         }

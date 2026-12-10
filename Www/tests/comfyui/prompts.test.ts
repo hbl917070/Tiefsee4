@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// 內建 ConditioningCombine 將兩組 conditioning 都傳給採樣器。
+it("依輸入順序顯示 ConditioningCombine 的兩組提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ConditioningCombine", inputs: { conditioning_2: ["4", 0], conditioning_1: ["3", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "apple\nleaves" }]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({
