@@ -62,6 +62,19 @@ describe("getComfyui：採樣節點", () => {
         expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "sunflower" }]);
     });
 
+    // 實際流程的 latent 輸入提供尺寸，與 guider 的提示詞來源分開。
+    it("從 SamplerCustomAdvanced 的 latent 讀取尺寸", () => {
+        const graph = {
+            "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0], latent_image: ["4", 0] } },
+            "2": { class_type: "BasicGuider", inputs: { conditioning: ["3", 0] } },
+            "3": { class_type: "CLIPTextEncode", inputs: { text: "sunflower" } },
+            "4": { class_type: "EmptyLatentImage", inputs: { width: 512, height: 768 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([
+            { title: "Prompt", text: "sunflower" }, { title: "Size", text: "512 x 768" },
+        ]);
+    });
+
     it("解析 SamplerCustomAdvanced 的分離輸入", () => {
         const graph = {
             "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0], sigmas: ["3", 0], sampler: ["4", 0], noise: ["5", 0] } },

@@ -719,6 +719,7 @@ export function getComfyui(jsonStr: string) {
             const sampler = getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys);
             const scheduler = getPrompt(getItemKey(inputs.sigmas), _schedulerBaseKeys);
             const seed = getPrompt(getItemKey(inputs.noise), _seedBaseKeys, true);
+            const size = getSize(getItemKey(inputs.latent_image));
             const model = getPrompt(getItemKey(inputs.guider), _modelBaseKeys);
             const guidance = getPrompt(getItemKey(inputs.guider), [..._guidanceBaseKeys, "conditioning"], true);
 
@@ -729,6 +730,7 @@ export function getComfyui(jsonStr: string) {
                 { title: "Sampler", text: sampler },
                 { title: "Scheduler", text: scheduler },
                 { title: "Seed", text: seed },
+                { title: "Size", text: size },
                 { title: "Model", text: model },
                 { title: "Guidance", text: guidance },
             ]);
