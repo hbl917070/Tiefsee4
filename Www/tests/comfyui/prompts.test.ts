@@ -1,6 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { getComfyui } from "../../ts/MainWindow/AiParsingUtility/GetComfyui";
 
+// Qwen 圖像編輯節點只應讀取 prompt，包含直接輸入與連接文字的情況。
+it.each(["TextEncodeQwenImageEdit", "TextEncodeQwenImageEditPlus"])("讀取 %s 的編輯指令", classType => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: classType, inputs: { prompt: ["3", 0], image1: ["4", 0] } },
+        "3": { class_type: "PrimitiveString", inputs: { value: "make the sky blue" } },
+        "4": { class_type: "Unknown", inputs: { prompt: "unrelated" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "make the sky blue" }]);
+});
+
+// 缺少編輯指令時不得借用參考圖片節點的文字。
+it.each(["TextEncodeQwenImageEdit", "TextEncodeQwenImageEditPlus"])("不猜測 %s 缺失的編輯指令", classType => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0], steps: 4 } },
+        "2": { class_type: classType, inputs: { image1: ["3", 0] } },
+        "3": { class_type: "Unknown", inputs: { prompt: "unrelated" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "4" }]);
+});
+
 // FLUX 3 會把正規化框選資料接在提示詞之後，空框則保留原文。
 it("還原 Flux3LayoutPrompt 的區域提示詞", () => {
     const graph = {

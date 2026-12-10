@@ -219,6 +219,7 @@ export function getComfyui(jsonStr: string) {
                 if (typeof value === "string") { return value; }
                 continue;
             }
+            if ((node?.class_type === "TextEncodeQwenImageEdit" || node?.class_type === "TextEncodeQwenImageEditPlus") && value[1] !== 0) { return undefined; }
             if (node?.class_type === "ImpactWildcardEncode" && (value[1] === 2 || value[1] === 3)) {
                 return getImpactWildcardText(node.inputs, searchKeys, allowNumber, true);
             }
@@ -294,6 +295,11 @@ export function getComfyui(jsonStr: string) {
         if (obj === undefined) { return undefined; }
         const inputs = obj.inputs;
         if (inputs === undefined) { return undefined; }
+
+        if (obj.class_type === "TextEncodeQwenImageEdit" || obj.class_type === "TextEncodeQwenImageEditPlus") {
+            if (!searchKeys.includes("prompt") || getItemKey(inputs.prompt) === key) { return undefined; }
+            return getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
+        }
 
         if (allowNumber && (obj.class_type === "PrimitiveInt" || obj.class_type === "PrimitiveFloat")) {
             return typeof inputs.value === "number" ? getStringValue(inputs.value) : undefined;
