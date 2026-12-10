@@ -671,6 +671,16 @@ export function getComfyui(jsonStr: string) {
         return undefined;
     }
 
+    /** VAE 編碼輸入圖片的尺寸，不推定 VAE 的裁切或 latent 尺寸。 */
+    function getVaeInputSize(latent: any): string | undefined {
+        const encoded = resolveSwitch(latent);
+        const node = _json[getItemKey(encoded)];
+        if (!Array.isArray(encoded) || encoded[1] !== 0 || !["VAEEncode", "VAEEncodeTiled"].includes(node?.class_type)) { return undefined; }
+        const image = resolveSwitch(node.inputs?.pixels);
+        if (!Array.isArray(image) || image[1] !== 0 || _json[getItemKey(image)]?.class_type !== "EmptyImage") { return undefined; }
+        return getSize(getItemKey(image));
+    }
+
     /**
      * 取得需要串接字串的節點 。例如將 s1 s2 s3... 串接起來
      */
@@ -854,6 +864,7 @@ export function getComfyui(jsonStr: string) {
                 { title: "CFG style", text: getStringValue(dualGuider?.style) },
                 { title: "Seed", text: seed },
                 { title: "Size", text: size },
+                { title: "Input image size", text: getVaeInputSize(inputs.latent_image) },
                 { title: "Model", text: model },
                 { title: "Guidance", text: guidance },
             ]);
@@ -1185,6 +1196,7 @@ export function getComfyui(jsonStr: string) {
                     { title: "CFG", text: getValue(inputs, _cfgBaseKeys, true) },
                     { title: "Seed", text: inputs.add_noise === false ? undefined : getValue(inputs, _seedBaseKeys, true) },
                     { title: "Size", text: getSize(getItemKey(inputs.latent_image)) },
+                    { title: "Input image size", text: getVaeInputSize(inputs.latent_image) },
                     { title: "Model", text: getValue(inputs, _modelBaseKeys) },
                     { title: "Denoise", text: getPrompt(sigmas, _denoiseBaseKeys, true) },
                 ]);
@@ -1259,6 +1271,7 @@ export function getComfyui(jsonStr: string) {
                 { title: "CFG", text: cfg },
                 { title: "Seed", text: seed },
                 { title: "Size", text: size },
+                { title: "Input image size", text: getVaeInputSize(inputs.latent_image) },
                 { title: "Model", text: model },
                 { title: "Denoise", text: denoise },
             ]);

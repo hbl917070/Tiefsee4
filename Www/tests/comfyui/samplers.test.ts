@@ -178,6 +178,16 @@ describe("getComfyui：採樣節點", () => {
         expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Size", text: "768 x 1152" }]);
     });
 
+    // VAE 可能裁切輸入；只標示已知的輸入圖片尺寸，不冒稱 latent 尺寸。
+    it("將 VAEEncode 上游尺寸標示為輸入圖片尺寸", () => {
+        const graph = {
+            "1": { class_type: "KSampler", inputs: { latent_image: ["2", 0] } },
+            "2": { class_type: "VAEEncode", inputs: { pixels: ["3", 0] } },
+            "3": { class_type: "EmptyImage", inputs: { width: 513, height: 769 } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Input image size", text: "513 x 769" }]);
+    });
+
     // 不完整的尺寸節點不應借用工作流中其他未連接節點的寬高。
     it("不從無關尺寸節點補齊缺失欄位", () => {
         const graph = {
