@@ -116,6 +116,19 @@ it("追蹤 guider 連接的巢狀 ControlNet 輸出端口", () => {
     ]);
 });
 
+// conditioning 串接的輸入也可能接到 ControlNet 的負向輸出。
+it("追蹤 ConditioningCombine 輸入的 ControlNet 輸出端口", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "ConditioningCombine", inputs: { conditioning_1: ["3", 1], conditioning_2: ["6", 0] } },
+        "3": { class_type: "ControlNetApplyAdvanced", inputs: { positive: ["4", 0], negative: ["5", 0] } },
+        "4": { class_type: "CLIPTextEncode", inputs: { text: "apple" } },
+        "5": { class_type: "CLIPTextEncode", inputs: { text: "blur" } },
+        "6": { class_type: "CLIPTextEncode", inputs: { text: "leaves" } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "blur\nleaves" }]);
+});
+
 type Node = { class_type: string; inputs: Record<string, unknown> };
 function parsePrompt(nodes: Record<string, Node>, positive: string, negative?: string) {
     return getComfyui(JSON.stringify({

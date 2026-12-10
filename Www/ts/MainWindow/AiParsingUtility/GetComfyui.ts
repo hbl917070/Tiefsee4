@@ -698,7 +698,7 @@ export function getComfyui(jsonStr: string) {
 
             const prompt = options.literalValues && typeof value === "string"
                 ? value
-                : getPrompt(currentKey, [...searchKeys, "value"]);
+                : getConditioningPrompt(value, [...searchKeys, "value"]);
             if (typeof prompt === "string" && prompt !== "") {
                 result.push(prompt);
             }
