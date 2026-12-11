@@ -478,6 +478,20 @@ export function getComfyui(jsonStr: string) {
         if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
         }
+        else if (obj.class_type === "LCJoinStrings") {
+            if (!Number.isInteger(inputs.inputcount) || inputs.inputcount < 2 || inputs.inputcount > 32 || typeof inputs.delimiter !== "string") { return undefined; }
+            const delimiter = inputs.delimiter.replace(/\\([nrt\\])/g, (_: string, ch: string) => ({ n: "\n", r: "\r", t: "\t", "\\": "\\" }[ch]!));
+            const parts: string[] = [];
+            for (let i = 1; i <= inputs.inputcount; i++) {
+                const value = inputs[`string_${i}`];
+                if (value == null) { continue; }
+                if (getItemKey(value) === key) { return undefined; }
+                const text = getConditioningPrompt(value, [...searchKeys, "value"]);
+                if (text === undefined) { return undefined; }
+                if (text !== "") { parts.push(text); }
+            }
+            return parts.join(delimiter);
+        }
         else if (obj.class_type === "Multi Text Merge") {
             // Hakkun 的 MultiTextMerge 固定依 s1～s6 排序，並將分隔符中的反斜線 n 轉成換行。
             const delimiterKey = getItemKey(inputs.delimiter);
@@ -680,7 +694,7 @@ export function getComfyui(jsonStr: string) {
         }
 
         // 文字生成節點的執行結果無法由輸入文字還原。
-        else if (obj.class_type === "TextGenerate" || obj.class_type === "TextGenerateV2") {
+        else if (obj.class_type === "TextGenerate" || obj.class_type === "TextGenerateV2" || obj.class_type === "LCVisionCaption") {
             return undefined;
         }
 
