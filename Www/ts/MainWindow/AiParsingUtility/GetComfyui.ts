@@ -339,6 +339,13 @@ export function getComfyui(jsonStr: string) {
         const inputs = obj.inputs;
         if (inputs === undefined) { return undefined; }
 
+        if (obj.class_type === "LCOptimizer") {
+            // Recommended 由執行環境決定；base_model 是模型類型，不是實際檔名。
+            if (!searchKeys.includes("model")) { return undefined; }
+            const name = inputs.model_file;
+            return typeof name === "string" && !name.startsWith("⬇") && /\.(safetensors|ckpt|pt|pth|gguf|sft|bin)$/i.test(name) ? name : undefined;
+        }
+
         if (obj.class_type === "TextEncodeQwenImageEdit" || obj.class_type === "TextEncodeQwenImageEditPlus") {
             if (!searchKeys.includes("prompt") || getItemKey(inputs.prompt) === key) { return undefined; }
             return getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
