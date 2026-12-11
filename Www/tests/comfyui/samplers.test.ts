@@ -14,6 +14,23 @@ it("讀取 Flux2Scheduler 的排程方式與步數", () => {
 });
 
 describe("getComfyui：採樣節點", () => {
+    // LC 採樣節點即使沒有相容模式必要欄位，仍應按已知採樣節點處理。
+    it("解析 LCSpeedBoostKSampler 的提示詞與參數", () => {
+        const graph = {
+            "1": { class_type: "LCSpeedBoostKSampler", inputs: { positive: ["2", 0], steps: 12, seed: 42, sampler_name: "euler", scheduler: "simple" } },
+            "2": { class_type: "CLIPTextEncode", inputs: { text: "a garden" } },
+        };
+        expect(getComfyui(JSON.stringify(graph))[0]).toEqual({ nodeTitle: "LCSpeedBoostKSampler", sort: 9992, data: [
+            { title: "Prompt", text: "a garden" }, { title: "Steps", text: "12" },
+            { title: "Sampler", text: "euler" }, { title: "Scheduler", text: "simple" }, { title: "Seed", text: "42" },
+        ] });
+    });
+
+    // 自訂 sampler 會取代下拉選單，無法判斷時不可顯示被覆寫的名稱。
+    it("LCSpeedBoostKSampler 不顯示被連線覆寫的採樣器名稱", () => {
+        const graph = { "1": { class_type: "LCSpeedBoostKSampler", inputs: { steps: 8, sampler_name: "euler", sampler: ["2", 0] } }, "2": { class_type: "UnknownSampler", inputs: {} } };
+        expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "8" }]);
+    });
     // 基本採樣節點沿實際連線取得提示詞、模型與尺寸；未連接的文字不可混入。
     it("解析 KSampler 的連線及基本參數", () => {
         const graph = {

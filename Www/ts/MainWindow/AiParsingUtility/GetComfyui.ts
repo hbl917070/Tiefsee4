@@ -1367,6 +1367,7 @@ export function getComfyui(jsonStr: string) {
         "HaDeSMossKSampler",
         "KSampler",
         "KSamplerAdvanced",
+        "LCSpeedBoostKSampler",
         "SamplerCustom",
         "KSampler (Efficient)",
         "KSampler Adv. (Efficient)",
@@ -1457,6 +1458,10 @@ export function getComfyui(jsonStr: string) {
             let negativePrompt = getConditioningPrompt(inputs.negative, _negativePromptBaseKeys);
             let steps = getValue(inputs, _stepsBaseKeys, true);
             let sampler = getValue(inputs, _samplerBaseKeys, false);
+            // LC 的 sampler 連線會覆寫 sampler_name，無法解析時也不顯示被覆寫的名稱。
+            if (classType === "LCSpeedBoostKSampler" && inputs.sampler != null) {
+                sampler = getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys);
+            }
             let scheduler = getValue(inputs, _schedulerBaseKeys, false);
             let cfg = getValue(inputs, _cfgBaseKeys, true);
             let seed = getValue(inputs, _seedBaseKeys, true);
