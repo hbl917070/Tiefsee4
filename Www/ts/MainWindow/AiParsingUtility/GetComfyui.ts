@@ -241,6 +241,13 @@ export function getComfyui(jsonStr: string) {
             if (!Array.isArray(value)) { break; }
             const key = getItemKey(value);
             const node = _json[key];
+            if (node?.class_type === "LCPromptToConditioning" || node?.class_type === "LCPromptToConditioningZero") {
+                // 第二個輸出是歸零後的 conditioning，不包含原始提示詞。
+                if (value[1] !== 0 || seen.has(key)) { return undefined; }
+                seen.add(key);
+                value = node.inputs?.string;
+                continue;
+            }
             if (node?.class_type === "TextEncodeQwenImage21") {
                 if (!searchKeys.includes("prompt")) { return undefined; }
                 if (seen.has(key) || (value[1] !== 0 && value[1] !== 1)) { return undefined; }
