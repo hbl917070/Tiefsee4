@@ -92,9 +92,18 @@ export function getComfyui(jsonStr: string) {
         while (Array.isArray(value)) {
             const key = getItemKey(value);
             const node = _json[key];
-            if (node?.class_type !== "ComfySwitchNode" && node?.class_type !== "Any Switch (rgthree)") { return value; }
+            if (!["ComfySwitchNode", "Any Switch (rgthree)", "LCBooleanSwitch", "LCAnySwitch"].includes(node?.class_type)) { return value; }
             if (value[1] !== 0 || seen.has(key)) { return undefined; }
             seen.add(key);
+            if (node.class_type === "LCAnySwitch") {
+                const count = node.inputs?.inputcount;
+                if (!Number.isInteger(count) || count < 2 || count > 20) { return undefined; }
+                const candidates = Array.from({ length: count }, (_, i) => node.inputs?.[`any_${String(i + 1).padStart(2, "0")}`]).filter(v => v != null);
+                // 連線的執行結果可能為 null，因此多個候選時無法靜態決定。
+                if (candidates.length !== 1) { return undefined; }
+                value = candidates[0];
+                continue;
+            }
             if (node.class_type === "Any Switch (rgthree)") {
                 // 多個連線的實際值可能為 null 或空 context，無法只憑連線決定輸出。
                 const candidates = Object.entries(node.inputs ?? {})
@@ -103,7 +112,7 @@ export function getComfyui(jsonStr: string) {
                 value = candidates[0][1];
                 continue;
             }
-            const selected = getBooleanValue(node.inputs?.switch, seen);
+            const selected = getBooleanValue(node.inputs?.[node.class_type === "LCBooleanSwitch" ? "state" : "switch"], seen);
             if (selected === undefined) { return undefined; }
             value = selected ? node.inputs?.on_true : node.inputs?.on_false;
         }
@@ -130,6 +139,11 @@ export function getComfyui(jsonStr: string) {
         seen.add(key);
 
         const obj = _json[key];
+        if (value[1] !== 0) { return undefined; }
+        if (obj?.class_type === "LCBooleanFlip") {
+            const boolean = getBooleanValue(obj.inputs?.boolean, seen);
+            return boolean === undefined ? undefined : !boolean;
+        }
         return getBooleanValue(obj?.inputs?.value, seen);
     }
 
@@ -1501,7 +1515,8 @@ export function getComfyui(jsonStr: string) {
         const edges = new Map<string, Edge[]>();
         const inactiveRoots: string[] = [];
         foreachNode((item, inputs, classType, nodeKey) => {
-            const selected = classType === "ComfySwitchNode" ? getBooleanValue(inputs.switch) : undefined;
+            const selected = classType === "ComfySwitchNode" ? getBooleanValue(inputs.switch)
+                : classType === "LCBooleanSwitch" ? getBooleanValue(inputs.state) : undefined;
             const nodeEdges: Edge[] = [];
             for (const [name, value] of Object.entries(inputs)) {
                 if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string"
