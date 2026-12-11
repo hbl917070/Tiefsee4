@@ -1584,7 +1584,20 @@ export function getComfyui(jsonStr: string) {
         if (inactiveSwitchNodes.has(nodeKey)) { return; }
 
         // 讀取 LoRA Stacker 節點
-        if (classType === "LoRA Stacker") {
+        if (classType === "LCLoraLoader" || classType === "LCLoraLoaderSingle") {
+            let rows: unknown;
+            try { rows = JSON.parse(intputs.lora_rows); } catch { return; }
+            if (!Array.isArray(rows)) { return; }
+            if (classType === "LCLoraLoaderSingle") { rows = rows.slice(0, 1); }
+            for (const row of rows as any[]) {
+                if (!row || row.on !== true || typeof row.lora !== "string" || !row.lora || row.lora === "None" || row.lora === "NONE") { continue; }
+                const strength = row.strength === undefined ? 1 : Number(row.strength);
+                if (!Number.isFinite(strength) || strength === 0) { continue; }
+                const label = classType === "LCLoraLoaderSingle" ? "Model Strength" : "Strength";
+                arLora.push({ title: row.lora, text: Lib.stringifyWithNewlines({ [label]: toFixedPrecision(strength) }, true, true) });
+            }
+        }
+        else if (classType === "LoRA Stacker") {
             /*
             "20": {
                 "inputs": {
