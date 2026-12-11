@@ -187,6 +187,18 @@ export function getComfyui(jsonStr: string) {
                     return toFixedPrecision(text).toString();
                 }
                 else if (Array.isArray(text) && text.length > 0) {
+                    const link = resolveSwitch(text);
+                    const source = _json[getItemKey(link)];
+                    if (Array.isArray(link) && source?.class_type === "LCSeed") {
+                        return link[1] === 0 && searchKeys.includes("seed") && source.inputs?.base_seed >= 0
+                            ? getStringValue(source.inputs.base_seed) : undefined;
+                    }
+                    if (Array.isArray(link) && source?.class_type === "LCSamplerConfigureSimple") {
+                        const fields = ["total_steps", "cfg", "denoise", "sampler_name", "scheduler", "detailer_steps"];
+                        const field = fields[link[1]];
+                        const expected = ["steps", "cfg", "denoise", "sampler_name", "scheduler", undefined][link[1]];
+                        return field && expected && searchKeys.includes(expected) ? getStringValue(source.inputs?.[field]) : undefined;
+                    }
                     if (key === undefined) {
                         key = text[0];
                     }
