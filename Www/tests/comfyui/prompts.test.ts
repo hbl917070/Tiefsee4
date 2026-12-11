@@ -65,7 +65,7 @@ it.each(["TextEncodeQwenImageEdit", "TextEncodeQwenImageEditPlus"])("不猜測 %
     expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Steps", text: "4" }]);
 });
 
-// FLUX 3 會把正規化框選資料接在提示詞之後，空框則保留原文。
+// FLUX 3 的提示詞與框選資料分開顯示，保留 obj_N 對照。
 it("還原 Flux3LayoutPrompt 的區域提示詞", () => {
     const graph = {
         "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
@@ -73,10 +73,98 @@ it("還原 Flux3LayoutPrompt 的區域提示詞", () => {
         "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "a red apple on a table", element: ["4", 2] } },
         "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [{ x: 64, y: 96, width: 320, height: 320, metadata: { type: "obj", desc: "red apple" } }] } },
     };
-    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: 'a red apple on a table [{"id": "obj_1", "bbox": [188, 125, 812, 750], "desc": "red apple"}]' }]);
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "a red apple on a table", regionLayout: {
+        width: 512, height: 512, regions: [{ x: 64, y: 96, width: 320, height: 320, type: "object", reference: "obj_1", description: "red apple" }],
+    } }]);
 });
 
-// MOSS 會把框選區域與總體描述組成 JSON，不能只顯示總體描述。
+// FLUX 3 不使用調色盤，但文字區域和提示詞引用必須保留。
+it("保留 FLUX 3 區域引用與文字，不顯示未使用的調色盤", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncode", inputs: { text: ["3", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "a sign <obj_1>", element: ["4", 2] } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 1000, height: 500, editor_state: [
+            { x: 10, y: 20, width: 200, height: 100, metadata: { type: "text", text: "HELLO", desc: "sign", palette: ["#3366CC"] } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "a sign <obj_1>", regionLayout: {
+        width: 1000, height: 500, regions: [{ x: 10, y: 20, width: 200, height: 100, type: "text", reference: "obj_1", description: "sign", text: "HELLO" }],
+    } }]);
+});
+
+// 未設定區域時，節點原樣輸出提示詞，無須顯示空畫布。
+it("FLUX 3 沒有區域時只顯示提示詞", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["3", 2] } },
+        "3": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "garden" }]);
+});
+
+// 兩個文字輸入只有一個有內容時，可明確追蹤到版面節點。
+it.each(["clip_l", "t5xxl"])("追蹤 CLIPTextEncodeFlux 的 %s 版面提示詞", field => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeFlux", inputs: { clip_l: "", t5xxl: "", [field]: ["3", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["4", 2] } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 64, y: 96, width: 320, height: 320, metadata: { desc: "tree" } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data[0]).toMatchObject({ title: "Prompt", text: "garden", regionLayout: { width: 512, height: 512 } });
+});
+
+// 兩個文字輸入不同時，必須保留兩組文字，不能只顯示其中一個版面。
+it("CLIPTextEncodeFlux 具有不同文字時不猜測單一版面", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeFlux", inputs: { clip_l: "different", t5xxl: ["3", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["4", 2] } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 64, y: 96, width: 320, height: 320, metadata: { desc: "tree" } },
+        ] } },
+    };
+    const item = getComfyui(JSON.stringify(graph))[0].data[0];
+    expect(item.text).toContain("clip_l: different");
+    expect(item.text).toContain("t5xxl: garden");
+    expect(item.regionLayout).toBeUndefined();
+});
+
+// 同一版面同時連接兩個輸入，仍只顯示一個畫布。
+it("CLIPTextEncodeFlux 兩個輸入共用版面時顯示畫布", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeFlux", inputs: { clip_l: ["3", 0], t5xxl: ["3", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["4", 2] } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 64, y: 96, width: 320, height: 320, metadata: { desc: "tree" } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data[0]).toMatchObject({ text: "garden", regionLayout: { width: 512, height: 512 } });
+});
+
+// 兩個輸出文字相同但編輯器畫布不同時，不應任選其中一個畫布。
+it("CLIPTextEncodeFlux 兩個不同畫布產生相同文字時不猜測", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "CLIPTextEncodeFlux", inputs: { clip_l: ["3", 0], t5xxl: ["4", 0] } },
+        "3": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["5", 2] } },
+        "4": { class_type: "Flux3LayoutPrompt", inputs: { prompt: "garden", element: ["6", 2] } },
+        "5": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 128, y: 128, width: 256, height: 256, metadata: { desc: "tree" } },
+        ] } },
+        "6": { class_type: "CreateBoundingBoxes", inputs: { width: 1024, height: 1024, editor_state: [
+            { x: 256, y: 256, width: 512, height: 512, metadata: { desc: "tree" } },
+        ] } },
+    };
+    const item = getComfyui(JSON.stringify(graph))[0].data[0];
+    expect(item.text).toContain('garden [{"id": "obj_1"');
+    expect(item.regionLayout).toBeUndefined();
+});
+
+// MOSS 的總體描述與版面資訊分別回傳，讓介面顯示可閱讀的提示詞和畫布。
 it("還原 MOSSImageLayoutPrompt 的區域提示詞", () => {
     const graph = {
         "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
@@ -84,7 +172,66 @@ it("還原 MOSSImageLayoutPrompt 的區域提示詞", () => {
         "3": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "a red apple on a wooden table", element: ["4", 2], width: 512, height: 512, character_boxes: "" } },
         "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [{ x: 64, y: 96, width: 320, height: 320, metadata: { type: "obj", desc: "red apple" } }] } },
     };
-    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: '{"summary":{"caption":"a red apple on a wooden table"},"items":[{"label":"object","caption":"red apple","bbox":[-160,-192,160,128]}],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}' }]);
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "a red apple on a wooden table", regionLayout: {
+        width: 512, height: 512, regions: [{ x: 64, y: 96, width: 320, height: 320, type: "object", description: "red apple" }],
+    } }]);
+});
+
+// 編輯器和 MOSS 輸出尺寸不同時，畫布應還原使用者實際看到的比例與座標。
+it("使用邊界框編輯器的原始尺寸與座標顯示版面", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "garden", element: ["3", 2], width: 512, height: 512 } },
+        "3": { class_type: "CreateBoundingBoxes", inputs: { width: 1000, height: 500, editor_state: [
+            { x: 100.5, y: 50.5, width: 300, height: 200, metadata: { desc: "tree" } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "garden", regionLayout: {
+        width: 1000, height: 500, regions: [{ x: 100.5, y: 50.5, width: 300, height: 200, type: "object", description: "tree" }],
+    } }]);
+});
+
+// 沒有連接的相同 JSON 文字不應妨礙辨識實際的 MOSS 節點。
+it("不因未連接節點中的相同文字而丟失版面", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "garden", element: ["3", 2], width: 1000, height: 1000 } },
+        "3": { class_type: "CreateBoundingBoxes", inputs: { width: 1000, height: 1000, editor_state: [
+            { x: 100, y: 200, width: 300, height: 400, metadata: { desc: "tree" } },
+        ] } },
+        "4": { class_type: "PrimitiveString", inputs: { value: '{"summary":{"caption":"garden"},"items":[{"label":"object","caption":"tree","bbox":[-300,-400,100,-100]}],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}' } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data[0]).toMatchObject({ title: "Prompt", text: "garden", regionLayout: { width: 1000, height: 1000 } });
+});
+
+// 進階採樣器的提示詞經由 CFGGuider 連接，仍須追蹤實際來源。
+it("沿 CFGGuider 追蹤 MOSS 版面來源", () => {
+    const graph = {
+        "1": { class_type: "SamplerCustomAdvanced", inputs: { guider: ["2", 0] } },
+        "2": { class_type: "CFGGuider", inputs: { positive: ["3", 0] } },
+        "3": { class_type: "CLIPTextEncode", inputs: { text: ["4", 0] } },
+        "4": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "garden", element: ["5", 2], width: 512, height: 512 } },
+        "5": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 64, y: 96, width: 320, height: 320, metadata: { desc: "tree" } },
+        ] } },
+    };
+    expect(getComfyui(JSON.stringify(graph))[0].data[0]).toMatchObject({ title: "Prompt", text: "garden", regionLayout: { width: 512, height: 512 } });
+});
+
+// 經過文字串接後不應將整段結果當作單一版面配置。
+it("文字串接後保留輸出文字而不猜測版面", () => {
+    const graph = {
+        "1": { class_type: "KSampler", inputs: { positive: ["2", 0] } },
+        "2": { class_type: "Multi Text Merge", inputs: { s1: ["3", 0], s2: "suffix", delimiter: " " } },
+        "3": { class_type: "MOSSImageLayoutPrompt", inputs: { prompt: "garden", element: ["4", 2], width: 512, height: 512 } },
+        "4": { class_type: "CreateBoundingBoxes", inputs: { width: 512, height: 512, editor_state: [
+            { x: 64, y: 96, width: 320, height: 320, metadata: { desc: "tree" } },
+        ] } },
+    };
+    const prompt = getComfyui(JSON.stringify(graph))[0].data[0];
+    expect(prompt.text).toContain('"caption":"garden"');
+    expect(prompt.text).toContain("suffix");
+    expect(prompt.regionLayout).toBeUndefined();
 });
 
 // 若區域來自未知上游節點，不能把局部重建的文字當成最終提示詞。
@@ -107,7 +254,12 @@ it("還原 MOSS layout 的文字框、人物框與調色盤", () => {
             { x: 500, y: 500, width: 100, height: 100, metadata: { desc: "person" } },
         ] } },
     };
-    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: '{"summary":{"caption":"poster"},"items":[{"label":"text","caption":"title","text":"HELLO","palette":["#AABBCC"],"bbox":[-300,-400,100,-100]},{"label":"character","caption":"person","bbox":[0,0,100,100]}],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}' }]);
+    expect(getComfyui(JSON.stringify(graph))[0].data).toEqual([{ title: "Prompt", text: "poster", regionLayout: {
+        width: 1000, height: 1000, regions: [
+            { x: 100, y: 200, width: 300, height: 400, type: "text", description: "title", text: "HELLO", colors: ["#AABBCC"] },
+            { x: 500, y: 500, width: 100, height: 100, type: "character", description: "person" },
+        ],
+    } }]);
 });
 
 // MOSS 色彩及深度控制會分別輸出正負 conditioning，交叉連線時仍須依端口追蹤。

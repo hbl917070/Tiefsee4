@@ -8,6 +8,7 @@ export type LanguageNamespace =
     | "favorites"
     | "msg"
     | "exif"
+    | "aiRegion"
     | "script";
 
 export type LocalizedText = { [locale in Locale]: string };

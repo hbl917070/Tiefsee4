@@ -7,6 +7,7 @@ import { favorites } from "./favorites";
 import { msg } from "./messages";
 import { exif } from "./exif";
 import { script } from "./scripts";
+import { aiRegion } from "./ai-region";
 
 const langData = {
     ...sw,
@@ -18,6 +19,7 @@ const langData = {
     ...msg,
     ...exif,
     ...script,
+    ...aiRegion,
 };
 
 globalThis.langData = langData;

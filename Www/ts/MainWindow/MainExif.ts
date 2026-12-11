@@ -7,6 +7,7 @@ import { Toast } from "../Toast";
 import { TiefseeScroll } from "../TiefseeScroll";
 import { Lib } from "../Lib";
 import { AiParsingUtility } from "./AiParsingUtility/AiParsingUtility";
+import { createAiRegionPreview } from "./AiRegionPreview";
 import { setImageErrorFallback } from "./ImageFallback";
 
 export class MainExif {
@@ -677,6 +678,9 @@ export class MainExif {
 						let collapseDom = await getCollapseDom(node, true);
 						data.forEach(item => {
 							collapseDom.domContent.appendChild(getItemDom({ name: item.title, value: item.text }));
+							if (item.regionLayout) {
+								collapseDom.domContent.appendChild(createAiRegionPreview(item.regionLayout, key => M.i18n.t(key)));
+							}
 						});
 						_domTabContentInfo.appendChild(collapseDom.domBox);
 					}

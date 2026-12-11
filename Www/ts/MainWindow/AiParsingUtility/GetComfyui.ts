@@ -1,4 +1,5 @@
 import { Lib } from "../../Lib";
+import type { AiRegionLayout } from "../AiRegion";
 
 /**
  * ComfyUI (找到起始節點後，以遞迴方式找出相關節點)
@@ -33,17 +34,18 @@ export function getComfyui(jsonStr: string) {
         _json = jsonStr;
     }
 
-    const _retData: { nodeTitle: string, sort: number, data: { title: string, text: string }[] }[] = [];
+    const _retData: { nodeTitle: string, sort: number, data: { title: string, text: string, regionLayout?: AiRegionLayout }[] }[] = [];
+    const layouts = new Map<string, { output: string, prompt: string, layout: AiRegionLayout }>();
     const _arKey = Object.keys(_json);
 
     const _prompts = new Set<string>();
     const _negativePrompts = new Set<string>();
 
-    function retPush(nodeTitle: string, data: { title: string, text: string | undefined }[]) {
+    function retPush(nodeTitle: string, data: { title: string, text: string | undefined, layoutSource?: unknown }[]) {
 
         if (data.length === 0) { return; }
 
-        let ar: { title: string, text: string }[] = [];
+        let ar: { title: string, text: string, regionLayout?: AiRegionLayout }[] = [];
         for (let i = 0; i < data.length; i++) {
             const item = data[i];
             let text = item.text;
@@ -58,9 +60,11 @@ export function getComfyui(jsonStr: string) {
                 prompts.add(text);
             }
 
+            const layout = (title === "Prompt" || title === "Negative prompt") ? getDirectLayout(item.layoutSource, text) : undefined;
             ar.push({
                 title: title,
-                text: text.toString().trim()
+                text: layout ? layout.prompt : text.toString().trim(),
+                ...(layout ? { regionLayout: layout.layout } : {})
             });
         }
 
@@ -244,7 +248,7 @@ export function getComfyui(jsonStr: string) {
     }
 
     /** 只還原直接使用編輯器狀態的 CreateBoundingBoxes，未知上游資料不猜測。 */
-    function getLayoutElements(link: any): { type: string, bbox: number[], text: string, desc: string, color_palette: string[] }[] | undefined {
+    function getLayoutElements(link: any): { width: number, height: number, elements: { type: string, bbox: number[], sourceBbox: number[], text: string, desc: string, color_palette: string[] }[] } | undefined {
         link = resolveSwitch(link);
         const node = _json[getItemKey(link)];
         if (!Array.isArray(link) || link[1] !== 2 || node?.class_type !== "CreateBoundingBoxes") { return undefined; }
@@ -259,7 +263,7 @@ export function getComfyui(jsonStr: string) {
             const floor = Math.floor(scaled);
             return Math.max(0, Math.min(1000, scaled - floor === 0.5 ? floor + floor % 2 : Math.round(scaled)));
         };
-        const elements: { type: string, bbox: number[], text: string, desc: string, color_palette: string[] }[] = [];
+        const elements: { type: string, bbox: number[], sourceBbox: number[], text: string, desc: string, color_palette: string[] }[] = [];
         for (const box of boxes) {
             if (!box || typeof box !== "object" || Array.isArray(box)) { return undefined; }
             const coords = [box.x ?? 0, box.y ?? 0, box.width ?? 0, box.height ?? 0];
@@ -273,10 +277,13 @@ export function getComfyui(jsonStr: string) {
             if (typeof desc !== "string" || typeof text !== "string" || !Array.isArray(palette)) { return undefined; }
             const x1 = grid(x / width), x2 = grid((x / width) + (w / width));
             const y1 = grid(y / height), y2 = grid((y / height) + (h / height));
-            elements.push({ type: meta.type === "text" ? "text" : "obj", bbox: [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)], text, desc,
+            const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+            const sx1 = clamp(x, width), sx2 = clamp(x + w, width), sy1 = clamp(y, height), sy2 = clamp(y + h, height);
+            elements.push({ type: meta.type === "text" ? "text" : "obj", bbox: [Math.min(y1, y2), Math.min(x1, x2), Math.max(y1, y2), Math.max(x1, x2)],
+                sourceBbox: [Math.min(sy1, sy2), Math.min(sx1, sx2), Math.max(sy1, sy2), Math.max(sx1, sx2)], text, desc,
                 color_palette: palette.filter((v: any) => typeof v === "string" && v).map((v: string) => v.toUpperCase()).slice(0, 5) });
         }
-        return elements;
+        return { width, height, elements };
     }
 
     /**
@@ -376,11 +383,12 @@ export function getComfyui(jsonStr: string) {
         if (obj.class_type === "MOSSImageLayoutPrompt") {
             if (!searchKeys.includes("prompt")) { return undefined; }
             const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
-            const elements = getLayoutElements(inputs.element);
+            const source = getLayoutElements(inputs.element);
             const width = getMossValue(inputs.width), height = getMossValue(inputs.height);
             const characters = inputs.character_boxes ?? "";
-            if (prompt === undefined || elements === undefined || typeof width !== "number" || !Number.isSafeInteger(width) || width <= 0
+            if (prompt === undefined || source === undefined || typeof width !== "number" || !Number.isSafeInteger(width) || width <= 0
                 || typeof height !== "number" || !Number.isSafeInteger(height) || height <= 0 || typeof characters !== "string") { return undefined; }
+            const elements = source.elements;
             if (elements.length === 0) { return prompt; }
             const selected = new Set((characters.match(/\d+/g) ?? []).map(Number));
             const items = elements.map((element, i) => {
@@ -394,20 +402,43 @@ export function getComfyui(jsonStr: string) {
                     Math.ceil(pixel(y1, height)) - Math.floor(height / 2), Math.ceil(pixel(x1, width)) - Math.floor(width / 2)];
                 return item;
             });
-            return JSON.stringify({ summary: { caption: prompt.trim() }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
+            const output = JSON.stringify({ summary: { caption: prompt.trim() }, items, bbox_coord_space: "abs_centralized", bbox_format: "yxyx" });
+            const resolvedLayout: { output: string, prompt: string, layout: AiRegionLayout } = {
+                output,
+                prompt: prompt.trim(),
+                layout: { width: source.width, height: source.height, regions: items.map((item, i) => {
+                    const [y0, x0, y1, x1] = elements[i].sourceBbox;
+                    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0,
+                        type: item.label, description: item.caption, ...(item.text ? { text: item.text } : {}),
+                        ...(item.palette?.length ? { colors: item.palette } : {}) };
+                }) }
+            };
+            layouts.set(key, resolvedLayout);
+            return output;
         }
 
         if (obj.class_type === "Flux3LayoutPrompt") {
             if (!searchKeys.includes("prompt")) { return undefined; }
             const prompt = getConditioningPrompt(inputs.prompt, searchKeys, allowNumber);
-            const elements = getLayoutElements(inputs.element);
-            if (prompt === undefined || elements === undefined) { return undefined; }
+            const source = getLayoutElements(inputs.element);
+            if (prompt === undefined || source === undefined) { return undefined; }
+            const elements = source.elements;
             if (elements.length === 0) { return prompt; }
             const rows = elements.map((element, i) => {
                 const desc = element.type === "text" && element.text ? `${element.desc} "${element.text}"`.trim() : element.desc;
                 return `{"id": ${JSON.stringify(`obj_${i + 1}`)}, "bbox": [${element.bbox.join(", ")}], "desc": ${JSON.stringify(desc)}}`;
             });
-            return `${prompt.trimEnd()} [${rows.join(", ")}]`;
+            const output = `${prompt.trimEnd()} [${rows.join(", ")}]`;
+            layouts.set(key, {
+                output, prompt: prompt.trimEnd(),
+                layout: { width: source.width, height: source.height, regions: elements.map((element, i) => {
+                    const [y0, x0, y1, x1] = element.sourceBbox;
+                    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0,
+                        type: element.type === "text" ? "text" : "object", reference: `obj_${i + 1}`,
+                        description: element.desc, ...(element.type === "text" && element.text ? { text: element.text } : {}) };
+                }) }
+            });
+            return output;
         }
 
         // 處理需要串接字串的節點
@@ -863,6 +894,39 @@ export function getComfyui(jsonStr: string) {
         return result.join(delimiter);
     }
 
+    /** Only follow nodes whose output is known to pass one prompt through unchanged. */
+    function getDirectLayout(source: unknown, text: string, seen = new Set<string>()): { output: string, prompt: string, layout: AiRegionLayout } | undefined {
+        let value: any = source;
+        while (Array.isArray(value)) {
+            value = resolveSwitch(value, seen);
+            if (!Array.isArray(value)) { return undefined; }
+            const key = getItemKey(value);
+            if (typeof key !== "string" || seen.has(key)) { return undefined; }
+            seen.add(key);
+            const node = _json[key];
+            if (!node?.inputs) { return undefined; }
+            if (["MOSSImageLayoutPrompt", "Flux3LayoutPrompt"].includes(node.class_type) && value[1] === 0) {
+                const result = layouts.get(key);
+                return result?.output === text ? result : undefined;
+            }
+            if (node.class_type === "CLIPTextEncode" && value[1] === 0) { value = node.inputs.text; }
+            else if (node.class_type === "CLIPTextEncodeFlux" && value[1] === 0) {
+                const fields = [node.inputs.clip_l, node.inputs.t5xxl];
+                const resolved = fields.map(field => field === undefined ? "" : typeof field === "string"
+                    ? field : getPrompt(getItemKey(field), [..._promptBaseKeys, "value"]));
+                if (resolved.some(result => result === undefined || (result !== "" && result !== text))) { return undefined; }
+                const matches = fields.map(field => getDirectLayout(field, text, new Set(seen))).filter(result => result !== undefined);
+                if (matches.length === 0 || matches.some(result => JSON.stringify(result.layout) !== JSON.stringify(matches[0].layout))) { return undefined; }
+                return matches[0];
+            }
+            else if (node.class_type === "ReferenceLatent" && value[1] === 0) { value = node.inputs.conditioning; }
+            else if (["ControlNetApplyAdvanced", "MOSSImageControl"].includes(node.class_type) && (value[1] === 0 || value[1] === 1)) {
+                value = value[1] === 0 ? node.inputs.positive : node.inputs.negative;
+            } else { return undefined; }
+        }
+        return undefined;
+    }
+
     /**
      * 遍歷所有節點
      */
@@ -990,9 +1054,9 @@ export function getComfyui(jsonStr: string) {
             const guidance = getPrompt(getItemKey(inputs.guider), [..._guidanceBaseKeys, "conditioning"], true);
 
             retPush(classType, [
-                { title: "Prompt", text: prompt },
+                { title: "Prompt", text: prompt, layoutSource: dualGuider?.cond1 ?? cfgGuider?.positive ?? (guider?.class_type === "BasicGuider" ? guider.inputs?.conditioning : undefined) },
                 { title: "Prompt 2", text: getConditioningPrompt(dualGuider?.cond2, _promptBaseKeys) },
-                { title: "Negative prompt", text: negative },
+                { title: "Negative prompt", text: negative, layoutSource: dualGuider?.negative ?? cfgGuider?.negative },
                 { title: "Steps", text: steps },
                 { title: "Sampler", text: sampler },
                 { title: "Scheduler", text: scheduler },
@@ -1284,10 +1348,10 @@ export function getComfyui(jsonStr: string) {
             if (negativeLink[1] === 1 && typeof value === "string") { negativePrompt = value.trim() || "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"; }
         } else { negativePrompt = getPrompt(getItemKey(inputs.negative), _negativePromptBaseKeys); }
         retPush(classType, [
-            { title: "Prompt", text: prompt },
+            { title: "Prompt", text: prompt, layoutSource: inputs.positive },
             { title: "Prompt idea", text: promptIdea },
             { title: "Style", text: style },
-            { title: "Negative prompt", text: negativePrompt },
+            { title: "Negative prompt", text: negativePrompt, layoutSource: inputs.negative },
             { title: "Steps", text: getStringValue(getMossValue(samplingInputs?.steps)) },
             { title: "Sampler", text: getStringValue(getMossValue(samplingInputs?.sampler_name)) },
             { title: "Scheduler", text: getStringValue(getMossValue(samplingInputs?.scheduler)) },
@@ -1326,8 +1390,8 @@ export function getComfyui(jsonStr: string) {
                 if (nodeName === null) { return; }
                 const sigmas = getItemKey(inputs.sigmas);
                 retPush(classType, [
-                    { title: "Prompt", text: getConditioningPrompt(inputs.positive, _promptBaseKeys) },
-                    { title: "Negative prompt", text: getConditioningPrompt(inputs.negative, _negativePromptBaseKeys) },
+                    { title: "Prompt", text: getConditioningPrompt(inputs.positive, _promptBaseKeys), layoutSource: inputs.positive },
+                    { title: "Negative prompt", text: getConditioningPrompt(inputs.negative, _negativePromptBaseKeys), layoutSource: inputs.negative },
                     { title: "Steps", text: getPrompt(sigmas, _stepsBaseKeys, true) },
                     { title: "Sampler", text: getPrompt(getItemKey(inputs.sampler), _samplerBaseKeys) },
                     { title: "Scheduler", text: getPrompt(sigmas, _schedulerBaseKeys) },
@@ -1401,8 +1465,8 @@ export function getComfyui(jsonStr: string) {
             let denoise = getValue(inputs, _denoiseBaseKeys, true);
 
             retPush(classType, [
-                { title: "Prompt", text: prompt },
-                { title: "Negative prompt", text: negativePrompt },
+                { title: "Prompt", text: prompt, layoutSource: inputs.positive },
+                { title: "Negative prompt", text: negativePrompt, layoutSource: inputs.negative },
                 { title: "Steps", text: steps },
                 { title: "Sampler", text: sampler },
                 { title: "Scheduler", text: scheduler },

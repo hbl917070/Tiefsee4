@@ -1,0 +1,44 @@
+.ai-region-preview {
+    margin-bottom: 11px;
+    border: 1px solid var(--color-white30);
+    border-radius: 4px;
+    overflow: hidden;
+    background-color: rgba(128, 128, 128, .08);
+
+    &__canvas {
+        position: relative;
+        width: 100%;
+        overflow: hidden;
+        background-color: rgba(128, 128, 128, .12);
+        background-image: radial-gradient(rgba(128, 128, 128, .25) 1px, transparent 1px);
+        background-size: 12px 12px;
+        box-sizing: border-box;
+    }
+
+    &__region {
+        position: absolute;
+        overflow: hidden;
+        padding: 2px;
+        border: 1px solid var(--color-white60);
+        background: rgba(128, 128, 128, .2);
+        color: var(--color-white);
+        text-align: left;
+        cursor: pointer;
+        font-size: 11px;
+        line-height: 1.2;
+        &[aria-pressed="true"], &:focus-visible { outline: 2px solid var(--color-blue); outline-offset: -2px; z-index: 1; }
+    }
+
+    &__number { display: block; font-weight: bold; }
+    &__caption { display: block; overflow-wrap: anywhere; }
+    &__heading { display: flex; align-items: center; gap: 6px; padding: 8px 8px 0; border-top: 1px solid var(--color-white30); color: var(--color-white); }
+    &__heading[hidden] { display: none; }
+    &__select { width: 56px; padding: 1px 2px; border: 0; border-radius: 3px; background: var(--color-blue20); color: var(--color-blue); font-size: 12px; font-weight: bold; }
+    &__select option { background: var(--color-black); color: var(--color-white); }
+    &__type { font-weight: bold; }
+    &__details { padding: 5px 8px 8px; color: var(--color-white); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+    &__label { color: var(--color-white60); }
+    &__palette { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    &__color { display: inline-flex; align-items: center; gap: 4px; }
+    &__swatch { width: 14px; height: 14px; border: 1px solid var(--color-white60); border-radius: 3px; box-sizing: border-box; }
+}
