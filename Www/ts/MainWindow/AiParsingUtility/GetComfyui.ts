@@ -492,6 +492,27 @@ export function getComfyui(jsonStr: string) {
             }
             return parts.join(delimiter);
         }
+        else if (obj.class_type === "LCTextRemove") {
+            // Python 正規式不在 UI 執行緒重現；只處理確定的純文字替換。
+            if (inputs.use_regex !== false || !Number.isInteger(inputs.entrycount) || inputs.entrycount < 1 || inputs.entrycount > 20
+                || !Number.isInteger(inputs.count) || inputs.count < 0 || getItemKey(inputs.text) === key) { return undefined; }
+            let text = getConditioningPrompt(inputs.text, [...searchKeys, "value"]);
+            if (text === undefined) { return undefined; }
+            for (let i = 1; i <= inputs.entrycount; i++) {
+                const find = inputs[`find_${i}`] ?? "";
+                if (typeof find !== "string") { return undefined; }
+                if (!find.trim()) { continue; }
+                if (inputs.count === 0) { text = text.split(find).join(""); continue; }
+                let start = 0;
+                for (let n = 0; n < inputs.count; n++) {
+                    const index = text.indexOf(find, start);
+                    if (index < 0) { break; }
+                    text = text.slice(0, index) + text.slice(index + find.length);
+                    start = index;
+                }
+            }
+            return text.replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").trim();
+        }
         else if (obj.class_type === "Multi Text Merge") {
             // Hakkun 的 MultiTextMerge 固定依 s1～s6 排序，並將分隔符中的反斜線 n 轉成換行。
             const delimiterKey = getItemKey(inputs.delimiter);
