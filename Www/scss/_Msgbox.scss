@@ -59,6 +59,28 @@
 }
 .msgbox-txt.base-scrollbar { @include BaseStyle.native-scrollbar($always: true); }
 
+// 供需要呈現較多資訊的對話框使用，保留操作按鈕並限制在可視範圍內。
+.msgbox-box--expanded {
+    width: min(500px, calc(100vw - 32px));
+    min-width: 0;
+    max-width: 500px;
+    max-height: calc(100vh - 60px);
+
+    .msgbox-txt {
+        flex: 0 1 auto;
+        min-height: 0;
+        max-height: none;
+        margin: 40px 40px 24px;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+    }
+    .msgbox-bottom { flex-shrink: 0; }
+}
+
+@media screen and (max-width: 420px) {
+    .msgbox-box--expanded .msgbox-txt { margin: 30px 18px 20px; }
+}
+
 /*文字輸入框*/
 .msgbox-input {
     background-color: rgba(0, 0, 0, 0);

@@ -224,6 +224,13 @@ export const script = {
         revealInFileExplorer: "menu.revealInFileExplorer", //在檔案總管中顯示
         systemContextMenu: "menu.systemContextMenu", //系統選單
         renameFile: "menu.renameFile", //重新命名
+        undoFileOperation: ({
+            "zh-TW": "復原 刪除/重新命名",
+            "zh-CN": "还原 删除/重命名",
+            "en": "Undo Delete/Rename",
+            "ja": "削除/名前の変更を元に戻す",
+            "ru": "Отменить удаление/переименование"
+        } satisfies LocalizedText),
         openWith: "menu.openWith", //用其他程式開啟
         fileToRecycleBin: "msg.fileToRecycleBin", //移至資源回收桶
         fileToPermanentlyDelete: "msg.fileToPermanentlyDelete", //永久刪除

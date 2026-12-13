@@ -413,3 +413,10 @@ body[fullScreen="true"][showTitlebar="true"] {
         top: var(--window-titlebar-height);
     }
 }
+// 復原資訊沿用詳細資料面板的標籤、文字與分隔線樣式。
+.undo-confirm {
+    &__title { line-height: 1.4; padding-right: 12px; margin-bottom: 18px; }
+    &__field { padding: 8px 0; border-bottom: 1px solid var(--color-white10); }
+    &__label { color: var(--color-white60); font-size: 13px; margin-bottom: 3px; }
+    &__value { color: var(--color-white); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
+}

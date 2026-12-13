@@ -246,6 +246,16 @@ interface WV_Directory {
 interface DirectoryBridge extends WV_Directory { }
 
 interface WV_File {
+    /** 啟動檔案或資料夾回收，回傳工作 ID；完成後的 value 為含 item、error、errorCode（可能省略）及 permanentlyDeleted 的 JSON。 */
+    RecycleForUndo(path: string): string;
+    /** 查詢工作 ID，回傳 { done, value, error } JSON；done 為 true 後結果只能讀取一次。 */
+    PollUndoTask(id: string): string;
+    /** 啟動指定回收項目的還原並回傳工作 ID；完成後 value 為空字串表示成功，否則為錯誤訊息。 */
+    RestoreRecycleItem(itemPath: string, originalPath: string): string;
+    /** 取得更名後項目的身分 JSON；空字串表示無法取得。 */
+    GetUndoIdentity(path: string): string;
+    /** 驗證身分後還原名稱；回傳空字串表示成功，__item_in_use__ 表示被佔用，其餘為錯誤訊息。 */
+    UndoRename(currentPath: string, originalPath: string, identity: string, directory: boolean): string;
 
     /** 將 base64 儲存至暫存資料夾 tempDirWebFile，並回傳路徑 */
     Base64ToTempFile(base64: string, extension: string): string;

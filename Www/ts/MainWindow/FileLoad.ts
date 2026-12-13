@@ -77,6 +77,10 @@ export class FileLoad {
     public showDeleteDirMsg;
     public showRenameFileMsg;
     public showRenameDirMsg;
+    public undoFileOperation: () => void;
+    public beginFileMutation: () => boolean;
+    public endFileMutation: () => void;
+    public clearUndoHistory: () => void;
     public updateTitle;
 
     public enableBulkView;
@@ -88,6 +92,95 @@ export class FileLoad {
     public stopFileWatcher;
 
     constructor(M: MainWindow) {
+        type UndoRecord = { kind: "recycle" | "rename", original: string, current: string, identity: string, directory: boolean };
+        const undoHistory: UndoRecord[] = [];
+        let undoBusy = false;
+        let mutationBusy = false;
+        const pushUndo = (record: UndoRecord) => {
+            undoHistory.push(record);
+            if (undoHistory.length > 20) undoHistory.shift();
+        };
+        this.beginFileMutation = () => {
+            if (mutationBusy || undoBusy) {
+                Toast.show(M.i18n.t("msg.fileOperationBusy"), 1000 * 3);
+                return false;
+            }
+            mutationBusy = true;
+            return true;
+        };
+        this.endFileMutation = () => { mutationBusy = false; };
+        this.clearUndoHistory = () => { undoHistory.length = 0; };
+        const showUndoError = (record: UndoRecord, error: string) => M.msgbox.show({
+            size: "expanded",
+            txt: M.i18n.t("msg.undoFailed") + "\n" + error + "\n\n" + M.i18n.t("msg.undoDiscardQuestion"),
+            yesText: M.i18n.t("msg.undoKeep"),
+            noText: M.i18n.t("msg.undoDiscard"),
+            funcYes: (dom: HTMLElement) => M.msgbox.close(dom),
+            funcNo: () => {
+                if (undoHistory[undoHistory.length - 1] === record) undoHistory.pop();
+            }
+        });
+        // 自己發起的刪除可能在 bridge 回覆之前先收到 watcher 事件。
+        const pendingFileDeletes = new Map<string, number>();
+        async function waitUndoTask(id: string): Promise<string> {
+            for (;;) {
+                const result = JSON.parse(await WV_File.PollUndoTask(id));
+                if (result.done) {
+                    if (result.error) throw new Error(result.error);
+                    return result.value;
+                }
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+        }
+        this.undoFileOperation = () => {
+            // 開啟文字或 Markdown 時，保留文字編輯的復原操作。
+            if (_groupType === GroupType.txt || M.fileShow.getGroupType() === GroupType.md) return;
+            if (undoBusy || mutationBusy || undoHistory.length === 0 || M.msgbox.isShow()) return;
+            const record = undoHistory[undoHistory.length - 1];
+            const originalDir = Lib.getDirectoryName(record.original) ?? "";
+            const currentDir = record.kind === "rename" ? (Lib.getDirectoryName(record.current) ?? "") : "";
+            const differentDirs = record.kind === "rename" && currentDir.toLowerCase() !== originalDir.toLowerCase();
+            const field = (label: string, value: string, secondary = false) => `
+                <div class="undo-confirm__field${secondary ? " undo-confirm__field--secondary" : ""}">
+                    <div class="undo-confirm__label">${Lib.escape(label)}</div>
+                    <div class="undo-confirm__value" allowSelection>${Lib.escape(value)}</div>
+                </div>`;
+            const nameLabel = M.i18n.t(record.directory ? "msg.undoFolderName" : "msg.undoFileName");
+            const current = record.kind === "rename" ? field(nameLabel, Lib.getFileName(record.current)) : "";
+            const currentLocation = differentDirs ? field(M.i18n.t("msg.undoLocation"), currentDir, true) : "";
+            const title = M.i18n.t(record.kind === "recycle" ? "msg.undoRecycleTitle" : "msg.undoRenameTitle");
+            M.msgbox.show({
+                size: "expanded",
+                yesText: M.i18n.t("msg.undoRestore"),
+                noText: M.i18n.t("msg.undoCancel"),
+                allowHtml: true,
+                txt: `<div class="undo-confirm">
+                    <div class="msgbox-title undo-confirm__title">${Lib.escape(title)}</div>
+                    <div class="undo-confirm__details">
+                        ${current}${currentLocation}
+                        ${field(record.kind === "rename" ? M.i18n.t("msg.undoRestoreTo") : nameLabel, Lib.getFileName(record.original))}
+                        ${field(M.i18n.t("msg.undoLocation"), originalDir || record.original, true)}
+                    </div>
+                </div>`,
+                funcYes: async (dom: HTMLElement) => {
+                    if (undoBusy || mutationBusy) return;
+                    undoBusy = true;
+                    M.msgbox.close(dom);
+                    try {
+                        const error = record.kind === "recycle"
+                            ? await waitUndoTask(await WV_File.RestoreRecycleItem(record.current, record.original))
+                            : await WV_File.UndoRename(record.current, record.original, record.identity, record.directory);
+                        if (error) showUndoError(record, error === "__item_in_use__" ? M.i18n.t("msg.itemInUse") : error);
+                        else {
+                            if (undoHistory[undoHistory.length - 1] === record) undoHistory.pop();
+                            Toast.show(M.i18n.t("msg.undoCompleted"), 1000 * 3);
+                        }
+                    } catch (error) {
+                        showUndoError(record, String(error));
+                    } finally { undoBusy = false; }
+                }
+            });
+        };
 
         /** unknown=未知 img=圖片  pdf=pdf、ai  video=影片  imgs=多幀圖片  txt=文字 */
         var _groupType: string = "img";
@@ -1913,48 +2006,66 @@ export class FileLoad {
             // 執行刪除
             async function runDelete(value: string) {
                 if (path === undefined) { return; }
+                if (!M.fileLoad.beginFileMutation()) return;
+                const deletePath = path;
+                pendingFileDeletes.set(deletePath, (pendingFileDeletes.get(deletePath) ?? 0) + 1);
+                try {
 
-                let err = "";
-                if (value == "1") {
-                    err = await WV_File.MoveToRecycle(path);
-                }
-                if (value == "2") {
-                    err = await WV_File.Delete(path);
-                }
-
-                if (err !== "") {
-                    M.msgbox.show({ txt: M.i18n.t("msg.fileDeletionFailed") + "\n" + err }); // 檔案刪除失敗
-                } else {
-
-                    if (_isArchiveMode) {
-                        await loadArchiveParentDir(getDirPath());
+                    let err = "";
+                    let permanentlyDeleted = value === "2";
+                    if (value == "1") {
+                        const result = JSON.parse(await waitUndoTask(await WV_File.RecycleForUndo(path)));
+                        err = result.errorCode === "networkRecycleUnavailable" ? M.i18n.t("msg.networkRecycleUnavailable")
+                            : result.errorCode === "recycleUnavailable" ? M.i18n.t("msg.recycleUnavailable")
+                            : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
+                        permanentlyDeleted = result.permanentlyDeleted === true;
+                        if (!err && permanentlyDeleted) M.fileLoad.clearUndoHistory();
+                        else if (!err) pushUndo({ kind: "recycle", original: path, current: result.item, identity: "", directory: false });
                     }
-                    else if (path === getFilePath() && _isBulkView === false) {
-                        let index = _arFile.indexOf(path); // 從名單移除這筆資料
-                        if (index !== -1) {
-                            _arFile.splice(index, 1); // 刪除此筆
-                            M.mainFileList.init(); // 檔案預覽視窗 初始化
-                            await showFile(index);
+                    if (value == "2") {
+                        err = await WV_File.Delete(path);
+                        if (!err) M.fileLoad.clearUndoHistory();
+                    }
+
+                    if (err !== "") {
+                        M.msgbox.show({ txt: M.i18n.t("msg.fileDeletionFailed") + "\n" + err }); // 檔案刪除失敗
+                    } else {
+
+                        if (_isArchiveMode) {
+                            await loadArchiveParentDir(getDirPath());
+                        }
+                        else if (path === getFilePath() && _isBulkView === false) {
+                            let index = _arFile.indexOf(path); // 從名單移除這筆資料
+                            if (index !== -1) {
+                                _arFile.splice(index, 1); // 刪除此筆
+                                M.mainFileList.init(); // 檔案預覽視窗 初始化
+                                await showFile(index);
+                            }
+                        }
+
+                        // 如果是自定義名單，就主動觸發檔案變更的事件
+                        if (_isArchiveMode === false && _fileLoadType === FileLoadType.userDefined) {
+                            const fwd: FileWatcherData = {
+                                Key: "fileList",
+                                FullPath: path,
+                                OldFullPath: "",
+                                ChangeType: "deleted",
+                                FileType: "file"
+                            };
+                            baseWindow.onFileWatcher([fwd]);
+                        }
+
+                        if (!permanentlyDeleted) {
+                            Toast.show(M.i18n.t("msg.fileToRecycleBinCompleted"), 1000 * 3); // 已將檔案「移至資源回收桶」
+                        } else {
+                            Toast.show(M.i18n.t("msg.fileToPermanentlyDeleteCompleted"), 1000 * 3); // 已將檔案「永久刪除」
                         }
                     }
-
-                    // 如果是自定義名單，就主動觸發檔案變更的事件
-                    if (_isArchiveMode === false && _fileLoadType === FileLoadType.userDefined) {
-                        const fwd: FileWatcherData = {
-                            Key: "fileList",
-                            FullPath: path,
-                            OldFullPath: "",
-                            ChangeType: "deleted",
-                            FileType: "file"
-                        };
-                        baseWindow.onFileWatcher([fwd]);
-                    }
-
-                    if (value == "1") {
-                        Toast.show(M.i18n.t("msg.fileToRecycleBinCompleted"), 1000 * 3); // 已將檔案「移至資源回收桶」
-                    } else {
-                        Toast.show(M.i18n.t("msg.fileToPermanentlyDeleteCompleted"), 1000 * 3); // 已將檔案「永久刪除」
-                    }
+                } finally {
+                    const count = pendingFileDeletes.get(deletePath) ?? 1;
+                    if (count <= 1) pendingFileDeletes.delete(deletePath);
+                    else pendingFileDeletes.set(deletePath, count - 1);
+                    M.fileLoad.endFileMutation();
                 }
             }
 
@@ -2013,42 +2124,53 @@ export class FileLoad {
             // 執行刪除
             async function runDelete(value: string) {
                 if (path === undefined) { return; }
+                if (!M.fileLoad.beginFileMutation()) return;
+                try {
 
-                let err = "";
-                if (value == "1") {
-                    err = await WV_Directory.MoveToRecycle(path);
-                }
-                if (value == "2") {
-                    err = await WV_Directory.Delete(path);
-                }
-
-                if (err !== "") {
-                    M.msgbox.show({ txt: M.i18n.t("msg.fileDeletionFailed") + "\n" + err }); // 檔案刪除失敗
-                } else {
-                    if (path === getDirPath()) {
-                        await showDir();
-                    } else {
-                        delete _arDir[path]; // 刪除此筆
-                        _arDirKey = Object.keys(_arDir);
-
-                        // showDir();
-                        // _showDir = async () => { };
-                        // updateFlagDir(dirPath);
-                        M.mainDirList.init(); // 資料夾預覽視窗 初始化
-                        // M.mainDirList.select();
-                        // M.mainDirList.updateLocation();
-                    }
-
-
+                    let err = "";
+                    let permanentlyDeleted = value === "2";
                     if (value == "1") {
-                        Toast.show(M.i18n.t("msg.fileToRecycleBinCompleted"), 1000 * 3); // 已將檔案「移至資源回收桶」
-                    } else {
-                        Toast.show(M.i18n.t("msg.fileToPermanentlyDeleteCompleted"), 1000 * 3); // 已將檔案「永久刪除」
+                        const result = JSON.parse(await waitUndoTask(await WV_File.RecycleForUndo(path)));
+                        err = result.errorCode === "networkRecycleUnavailable" ? M.i18n.t("msg.networkRecycleUnavailable")
+                            : result.errorCode === "recycleUnavailable" ? M.i18n.t("msg.recycleUnavailable")
+                            : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
+                        permanentlyDeleted = result.permanentlyDeleted === true;
+                        if (!err && permanentlyDeleted) M.fileLoad.clearUndoHistory();
+                        else if (!err) pushUndo({ kind: "recycle", original: path, current: result.item, identity: "", directory: true });
                     }
-                    // M.mainFileList.init(); // 檔案預覽視窗 初始化
-                    // M.mainFileList.select(); // 設定 檔案預覽視窗 目前選中的項目
-                    // M.mainFileList.updateLocation(); // 檔案預覽視窗 自動捲動到選中項目的地方  
-                }
+                    if (value == "2") {
+                        err = await WV_Directory.Delete(path);
+                        if (!err) M.fileLoad.clearUndoHistory();
+                    }
+
+                    if (err !== "") {
+                        M.msgbox.show({ txt: M.i18n.t("msg.fileDeletionFailed") + "\n" + err }); // 檔案刪除失敗
+                    } else {
+                        if (path === getDirPath()) {
+                            await showDir();
+                        } else {
+                            delete _arDir[path]; // 刪除此筆
+                            _arDirKey = Object.keys(_arDir);
+
+                            // showDir();
+                            // _showDir = async () => { };
+                            // updateFlagDir(dirPath);
+                            M.mainDirList.init(); // 資料夾預覽視窗 初始化
+                            // M.mainDirList.select();
+                            // M.mainDirList.updateLocation();
+                        }
+
+
+                        if (!permanentlyDeleted) {
+                            Toast.show(M.i18n.t("msg.fileToRecycleBinCompleted"), 1000 * 3); // 已將檔案「移至資源回收桶」
+                        } else {
+                            Toast.show(M.i18n.t("msg.fileToPermanentlyDeleteCompleted"), 1000 * 3); // 已將檔案「永久刪除」
+                        }
+                        // M.mainFileList.init(); // 檔案預覽視窗 初始化
+                        // M.mainFileList.select(); // 設定 檔案預覽視窗 目前選中的項目
+                        // M.mainFileList.updateLocation(); // 檔案預覽視窗 自動捲動到選中項目的地方
+                    }
+                } finally { M.fileLoad.endFileMutation(); }
             }
 
             if (M.config.settings.other.fileDeletingShowCheckMsg) {
@@ -2104,56 +2226,62 @@ export class FileLoad {
                 inputTxt: fileName,
                 funcYes: async (dom: HTMLElement, inputTxt: string) => {
                     if (path === undefined) { return; }
+                    if (!M.fileLoad.beginFileMutation()) return;
+                    try {
 
-                    if (inputTxt.trim() === "") {
-                        M.msgbox.show({ txt: M.i18n.t("msg.nameIsEmpty") }); // 必須輸入檔名
-                        return;
-                    }
-                    if (inputTxt.search(/[\\]|[/]|[:]|[*]|[?]|["]|[<]|[>]|[|]/) !== -1) {
-                        M.msgbox.show({ txt: M.i18n.t("msg.nameContainsUnavailableChar") + "\n" + "\\ / : * ? \" < > |" }); //檔案名稱不可以包含下列任意字元
-                        return;
-                    }
-                    if (fileName === inputTxt) {
+                        if (inputTxt.trim() === "") {
+                            M.msgbox.show({ txt: M.i18n.t("msg.nameIsEmpty") }); // 必須輸入檔名
+                            return;
+                        }
+                        if (inputTxt.search(/[\\]|[/]|[:]|[*]|[?]|["]|[<]|[>]|[|]/) !== -1) {
+                            M.msgbox.show({ txt: M.i18n.t("msg.nameContainsUnavailableChar") + "\n" + "\\ / : * ? \" < > |" }); //檔案名稱不可以包含下列任意字元
+                            return;
+                        }
+                        if (fileName === inputTxt) {
+                            M.msgbox.close(dom);
+                            return;
+                        }
+                        const dirPath = Lib.getDirectoryName(path);
+                        if (dirPath === null) {
+                            M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + M.i18n.t("msg.wrongPath") }); // 重新命名失敗：路徑異常
+                            return;
+                        }
+
+                        const newName = Lib.combine([dirPath, inputTxt]);
+                        const err = await WV_File.Move(path, newName);
+                        if (err != "") {
+                            M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + "\n" + err }); // 重新命名失敗：
+                            return;
+                        }
+                        const identity = await WV_File.GetUndoIdentity(newName);
+                        if (identity) pushUndo({ kind: "rename", original: path, current: newName, identity, directory: false });
+                        else M.fileLoad.clearUndoHistory();
+
+                        /*if (path === getFilePath() && isBulkView === false) {
+                            arFile[flagFile] = newName;
+                            updateTitle();
+                            showFile(); // 重新載入檔案
+                            M.mainFileList.init(); // 檔案預覽視窗 初始化
+                        }*/
+                        // 檔案重新命名後會觸發fileWatcher，所以不需要處理
+
+                        if (_isArchiveMode) {
+                            await loadArchiveParentDir(getDirPath());
+                        }
+                        // 如果是自定義名單，就主動觸發檔案變更的事件
+                        else if (_fileLoadType === FileLoadType.userDefined) {
+                            const fwd: FileWatcherData = {
+                                Key: "fileList",
+                                FullPath: newName,
+                                OldFullPath: path,
+                                ChangeType: "renamed",
+                                FileType: "file"
+                            };
+                            baseWindow.onFileWatcher([fwd]);
+                        }
+
                         M.msgbox.close(dom);
-                        return;
-                    }
-                    const dirPath = Lib.getDirectoryName(path);
-                    if (dirPath === null) {
-                        M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + M.i18n.t("msg.wrongPath") }); // 重新命名失敗：路徑異常
-                        return;
-                    }
-
-                    const newName = Lib.combine([dirPath, inputTxt]);
-                    const err = await WV_File.Move(path, newName);
-                    if (err != "") {
-                        M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + "\n" + err }); // 重新命名失敗：
-                        return;
-                    }
-
-                    /*if (path === getFilePath() && isBulkView === false) {
-                        arFile[flagFile] = newName;
-                        updateTitle();
-                        showFile(); // 重新載入檔案
-                        M.mainFileList.init(); // 檔案預覽視窗 初始化
-                    }*/
-                    // 檔案重新命名後會觸發fileWatcher，所以不需要處理
-
-                    if (_isArchiveMode) {
-                        await loadArchiveParentDir(getDirPath());
-                    }
-                    // 如果是自定義名單，就主動觸發檔案變更的事件
-                    else if (_fileLoadType === FileLoadType.userDefined) {
-                        const fwd: FileWatcherData = {
-                            Key: "fileList",
-                            FullPath: newName,
-                            OldFullPath: path,
-                            ChangeType: "renamed",
-                            FileType: "file"
-                        };
-                        baseWindow.onFileWatcher([fwd]);
-                    }
-
-                    M.msgbox.close(dom);
+                    } finally { M.fileLoad.endFileMutation(); }
                 }
             });
 
@@ -2187,48 +2315,54 @@ export class FileLoad {
                 inputTxt: fileName,
                 funcYes: async (dom: HTMLElement, inputTxt: string) => {
                     if (path === undefined) { return; }
+                    if (!M.fileLoad.beginFileMutation()) return;
+                    try {
 
-                    if (inputTxt.trim() === "") {
-                        M.msgbox.show({ txt: M.i18n.t("msg.nameIsEmpty") }); // 必須輸入檔名
-                        return;
-                    }
-                    if (inputTxt.search(/[\\]|[/]|[:]|[*]|[?]|["]|[<]|[>]|[|]/) !== -1) {
-                        M.msgbox.show({ txt: M.i18n.t("msg.nameContainsUnavailableChar") + "\n" + "\\ / : * ? \" < > |" }); // 檔案名稱不可以包含下列任意字元
-                        return;
-                    }
-                    if (fileName == inputTxt) {
+                        if (inputTxt.trim() === "") {
+                            M.msgbox.show({ txt: M.i18n.t("msg.nameIsEmpty") }); // 必須輸入檔名
+                            return;
+                        }
+                        if (inputTxt.search(/[\\]|[/]|[:]|[*]|[?]|["]|[<]|[>]|[|]/) !== -1) {
+                            M.msgbox.show({ txt: M.i18n.t("msg.nameContainsUnavailableChar") + "\n" + "\\ / : * ? \" < > |" }); // 檔案名稱不可以包含下列任意字元
+                            return;
+                        }
+                        if (fileName == inputTxt) {
+                            M.msgbox.close(dom);
+                            return;
+                        }
+                        const dirPath = Lib.getDirectoryName(path);
+                        if (dirPath === null) {
+                            M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + M.i18n.t("msg.wrongPath") }); // 重新命名失敗：路徑異常
+                            return;
+                        }
+
+                        const newName = Lib.combine([dirPath, inputTxt]);
+                        const err = await WV_Directory.Move(path, newName);
+                        if (err !== "") {
+                            M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + "\n" + err }); // 重新命名失敗：
+                            return;
+                        }
+                        const identity = await WV_File.GetUndoIdentity(newName);
+                        if (identity) pushUndo({ kind: "rename", original: path, current: newName, identity, directory: true });
+                        else M.fileLoad.clearUndoHistory();
+
+                        const isReload = path === getDirPath(); // 判斷是否為當前顯示的資料夾
+
+                        _arDir = changeKey(_arDir, path, newName);
+                        _arDirKey = Object.keys(_arDir);
+
+                        M.mainDirList.init();
+
+                        if (isReload) {
+                            // showDir();
+                            // 載入新資料夾內的同一張圖片
+                            let p = getFilePath();
+                            p = p.replace(path, newName);
+                            loadFile(p);
+                        }
+
                         M.msgbox.close(dom);
-                        return;
-                    }
-                    const dirPath = Lib.getDirectoryName(path);
-                    if (dirPath === null) {
-                        M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + M.i18n.t("msg.wrongPath") }); // 重新命名失敗：路徑異常
-                        return;
-                    }
-
-                    const newName = Lib.combine([dirPath, inputTxt]);
-                    const err = await WV_Directory.Move(path, newName);
-                    if (err !== "") {
-                        M.msgbox.show({ txt: M.i18n.t("msg.renamingFailure") + "\n" + err }); // 重新命名失敗：
-                        return;
-                    }
-
-                    const isReload = path === getDirPath(); // 判斷是否為當前顯示的資料夾
-
-                    _arDir = changeKey(_arDir, path, newName);
-                    _arDirKey = Object.keys(_arDir);
-
-                    M.mainDirList.init();
-
-                    if (isReload) {
-                        // showDir();
-                        // 載入新資料夾內的同一張圖片
-                        let p = getFilePath();
-                        p = p.replace(path, newName);
-                        loadFile(p);
-                    }
-
-                    M.msgbox.close(dom);
+                    } finally { M.fileLoad.endFileMutation(); }
                 }
             });
 
@@ -2350,7 +2484,10 @@ export class FileLoad {
 
                     if (data.FullPath === getFilePath()) {
 
-                        isShowReloadFileMsgDelete = true; // 顯示 重新載入檔案 的對話方塊
+                        // 刪除流程會自行更新目前檔案，不將其 watcher 事件視為外部刪除。
+                        if (!pendingFileDeletes.has(data.FullPath)) {
+                            isShowReloadFileMsgDelete = true;
+                        }
 
                     } else {
 

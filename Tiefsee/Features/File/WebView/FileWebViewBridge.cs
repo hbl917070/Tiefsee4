@@ -13,6 +13,7 @@ public class FileWebViewBridge {
     private readonly FileShellHelper _fileShellHelper = new();
     private readonly FileOpenDialogHelper _fileOpenDialogHelper = new();
     private readonly FileDragDropHelper _fileDragDropHelper = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<string>> _undoTasks = new();
 
     /// <summary>
     /// 建立檔案相關的 WebView bridge
@@ -167,6 +168,126 @@ public class FileWebViewBridge {
             return e.Message;
         }
         return "";
+    }
+
+    /// <summary>在背景將檔案或資料夾移至回收筒，回傳供 PollUndoTask 使用的工作 ID。</summary>
+    /// <remarks>
+    /// 完成後 value 是 JSON：成功時 item 為回收項目的解析路徑；失敗時 error 或 errorCode 說明原因。
+    /// permanentlyDeleted 為 true 時沒有可還原的項目，呼叫端須清除復原紀錄。
+    /// </remarks>
+    public string RecycleForUndo(string path) {
+        return StartUndoTask(() => RecycleForUndoCore(path));
+    }
+
+    private static string RecycleForUndoCore(string path) {
+        try {
+            string item = RecycleOperation.Delete(path);
+            return JsonSerializer.Serialize(new { item, error = "", permanentlyDeleted = false });
+        } catch (RecycleOperation.PermanentlyDeletedException) {
+            return JsonSerializer.Serialize(new { item = "", error = "", permanentlyDeleted = true });
+        } catch (RecycleOperation.NetworkRecycleUnavailableException) {
+            return JsonSerializer.Serialize(new { item = "", error = "", errorCode = "networkRecycleUnavailable", permanentlyDeleted = false });
+        } catch (RecycleOperation.RecycleUnavailableException) {
+            return JsonSerializer.Serialize(new { item = "", error = "", errorCode = "recycleUnavailable", permanentlyDeleted = false });
+        } catch (RecycleOperation.ItemInUseException) {
+            return JsonSerializer.Serialize(new { item = "", error = "", errorCode = "itemInUse", permanentlyDeleted = false });
+        } catch (Exception e) {
+            return JsonSerializer.Serialize(new { item = "", error = e.Message, permanentlyDeleted = false });
+        }
+    }
+
+    /// <summary>在背景還原指定的回收項目，回傳供 PollUndoTask 使用的工作 ID。</summary>
+    /// <param name="itemPath">RecycleForUndo 回傳的回收項目解析路徑。</param>
+    /// <param name="originalPath">原始路徑；用於檢查衝突與還原結果。</param>
+    /// <remarks>完成後 value 為空字串表示成功，非空字串為錯誤訊息。</remarks>
+    public string RestoreRecycleItem(string itemPath, string originalPath) {
+        return StartUndoTask(() => RestoreRecycleItemCore(itemPath, originalPath));
+    }
+
+    private string StartUndoTask(Func<string> action) {
+        string id = Guid.NewGuid().ToString("N");
+        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() => {
+            try { completion.SetResult(action()); }
+            catch (Exception e) { completion.SetException(e); }
+        }) { IsBackground = true };
+        // IFileOperation 需要 STA；ThreadPool 的執行緒為 MTA。
+        thread.SetApartmentState(ApartmentState.STA);
+        _undoTasks[id] = completion.Task;
+        try { thread.Start(); }
+        catch { _undoTasks.TryRemove(id, out _); throw; }
+        return id;
+    }
+
+    /// <summary>查詢背景工作；回傳 JSON 的 done、value、error，完成後移除工作，結果只能取得一次。</summary>
+    public string PollUndoTask(string id) {
+        if (!_undoTasks.TryGetValue(id, out var task)) return JsonSerializer.Serialize(new { done = true, value = "", error = "Unknown operation" });
+        if (!task.IsCompleted) return JsonSerializer.Serialize(new { done = false, value = "", error = "" });
+        _undoTasks.TryRemove(id, out _);
+        try { return JsonSerializer.Serialize(new { done = true, value = task.GetAwaiter().GetResult(), error = "" }); }
+        catch (Exception e) { return JsonSerializer.Serialize(new { done = true, value = "", error = e.Message }); }
+    }
+
+    private static string RestoreRecycleItemCore(string itemPath, string originalPath) {
+        object shell = null;
+        object folder = null;
+        object items = null;
+        try {
+            if (File.Exists(originalPath) || Directory.Exists(originalPath)) {
+                throw new IOException("The original path already exists: " + originalPath);
+            }
+            shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            folder = ((dynamic)shell).NameSpace(10);
+            items = ((dynamic)folder).Items();
+            bool found = false;
+            foreach (object entry in (System.Collections.IEnumerable)items) {
+                try {
+                    dynamic candidate = entry;
+                    if (string.Equals((string)candidate.Path, itemPath, StringComparison.OrdinalIgnoreCase)) {
+                        candidate.InvokeVerb("undelete");
+                        found = true;
+                        break;
+                    }
+                } finally {
+                    if (Marshal.IsComObject(entry)) Marshal.ReleaseComObject(entry);
+                }
+            }
+            if (!found) throw new IOException("The recycle bin item is no longer available.");
+            if (!File.Exists(originalPath) && !Directory.Exists(originalPath)) {
+                throw new IOException("The item was not restored to its original path.");
+            }
+            return "";
+        } catch (Exception e) {
+            return e.Message;
+        } finally {
+            if (items != null && Marshal.IsComObject(items)) Marshal.ReleaseComObject(items);
+            if (folder != null && Marshal.IsComObject(folder)) Marshal.ReleaseComObject(folder);
+            if (shell != null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell);
+        }
+    }
+
+    /// <summary>取得重新命名後項目的身分 JSON；無法取得時回傳空字串，不應建立復原紀錄。</summary>
+    public string GetUndoIdentity(string path) {
+        try { return JsonSerializer.Serialize(FileIdentity.Read(path)); }
+        catch { return ""; }
+    }
+
+    /// <summary>核對項目身分與原路徑後復原名稱；成功回傳空字串，失敗回傳錯誤訊息。</summary>
+    /// <remarks>項目被佔用時回傳特殊代碼 __item_in_use__，由前端轉為本地化訊息。</remarks>
+    public string UndoRename(string currentPath, string originalPath, string identity, bool directory) {
+        try {
+            if (identity == "" || JsonSerializer.Serialize(FileIdentity.Read(currentPath)) != identity)
+                throw new IOException("The item has changed or is no longer available.");
+            if (File.Exists(originalPath) || Directory.Exists(originalPath)) {
+                // Windows 的一般目錄不區分大小寫；只改大小寫時兩個路徑會指向同一項目。
+                bool sameCaseInsensitivePath = string.Equals(currentPath, originalPath, StringComparison.OrdinalIgnoreCase);
+                if (!sameCaseInsensitivePath || FileIdentity.Read(originalPath) != FileIdentity.Read(currentPath))
+                    throw new IOException("The original path already exists: " + originalPath);
+            }
+            if (directory) Directory.Move(currentPath, originalPath);
+            else File.Move(currentPath, originalPath);
+            return "";
+        } catch (Exception e) { return RecycleOperation.IsSharingViolation(e.HResult) ? "__item_in_use__" : e.Message; }
     }
 
     /// <summary>

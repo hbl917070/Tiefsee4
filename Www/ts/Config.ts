@@ -490,6 +490,7 @@ export class Config {
             { "key": hotkeyActionKeys.revealInFileExplorer, "hotkey": "O" },
             { "key": hotkeyActionKeys.systemContextMenu, "hotkey": "M" },
             { "key": hotkeyActionKeys.renameFile, "hotkey": "F2" },
+            { "key": hotkeyActionKeys.undoFileOperation, "hotkey": "Ctrl + Z" },
             { "key": hotkeyActionKeys.fileToRecycleBin, "hotkey": "Delete" },
             { "key": hotkeyActionKeys.fileToPermanentlyDelete, "hotkey": "Shift + Delete" },
             { "key": hotkeyActionKeys.reloadAll, "hotkey": "F5" },

@@ -58,6 +58,7 @@ export const hotkeyDefinitions = [
             { key: "revealInFileExplorer", inputs: ["hotkey", "mouse"] }, // 在檔案總管中顯示
             { key: "systemContextMenu", inputs: ["hotkey", "mouse"] }, // 系統選單
             { key: "renameFile", inputs: ["hotkey", "mouse"] }, // 重新命名
+            { key: "undoFileOperation", inputs: ["hotkey"] }, // 復原檔案操作
             { key: "openWith", inputs: ["hotkey", "mouse"] }, // 用其他程式開啟
             { key: "fileToRecycleBin", inputs: ["hotkey", "mouse"] }, // 移至資源回收桶
             { key: "fileToPermanentlyDelete", inputs: ["hotkey", "mouse"] }, // 永久刪除

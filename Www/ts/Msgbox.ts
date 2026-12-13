@@ -48,6 +48,10 @@ export class Msgbox {
         txt?: string,
         /** 只有內文刻意包含可信任的 HTML 時才設為 true；預設以純文字顯示。 */
         allowHtml?: boolean,
+        /** 擴充內容空間，仍受視窗大小限制；不影響一般訊息框。 */
+        size?: "expanded",
+        yesText?: string,
+        noText?: string,
         type?: ("txt" | "text" | "radio"),
         inputTxt?: string,
         inputType?: ("text" | "password"),
@@ -56,6 +60,8 @@ export class Msgbox {
         arRadio?: { value: string, name: string }[],
         radioValue?: string,
         funcYes?: (dom: HTMLElement, inputTxt: string) => void,
+        /** 指定時只由「否」按鈕觸發；Escape 與關閉鈕仍使用 funcClose。 */
+        funcNo?: (dom: HTMLElement) => void,
         funcClose?: (dom: HTMLElement) => void,
     }) {
 
@@ -106,7 +112,7 @@ export class Msgbox {
             `<div class="msgbox">
                 <div class="msgbox-box" active="false">
                     <div class="msgbox-close" role="button" aria-label="${this._i18n.t("msg.close")}"></div>
-                    <div class="msgbox-txt base-scrollbar">${txt}</div>
+                    <div class="msgbox-txt base-scrollbar" allowSelection>${txt}</div>
                     <input class="msgbox-input" type="text">
                    
                     ${htmlRadio}
@@ -124,6 +130,10 @@ export class Msgbox {
         const donBottom = dom.querySelector(".msgbox-bottom") as HTMLElement;
         const donBtnNo = dom.querySelector(".msgbox-btn__no") as HTMLElement;
         const donBtnYes = dom.querySelector(".msgbox-btn__yes") as HTMLElement;
+
+        if (json.size === "expanded") donBox.classList.add("msgbox-box--expanded");
+        if (json.yesText !== undefined) donBtnYes.textContent = json.yesText;
+        if (json.noText !== undefined) donBtnNo.textContent = json.noText;
 
         setTimeout(() => {
             donBox.setAttribute("active", "true");
@@ -173,7 +183,10 @@ export class Msgbox {
         this._items.push(item);
 
         donBtnClose.addEventListener("click", item.cancel)
-        donBtnNo.addEventListener("click", item.cancel)
+        donBtnNo.addEventListener("click", () => {
+            if (json.funcNo === undefined) { item.cancel(); return; }
+            if (this.removeItem(item)) json.funcNo(dom);
+        })
         donBtnYes.addEventListener("click", item.confirm)
 
         document.body.appendChild(dom);

@@ -181,6 +181,9 @@ export class Script {
         else if (s === hotkeyActionKeys.renameFile) { // 重新命名
             this.fileLoad.showRenameMsg();
         }
+        else if (s === hotkeyActionKeys.undoFileOperation) { // 復原檔案操作
+            this.M.fileLoad.undoFileOperation();
+        }
         else if (s === hotkeyActionKeys.openWith) { // 用其他程式開啟
             this.open.openWith();
         }
@@ -928,21 +931,25 @@ export class ScriptFile {
         if (await WV_File.Exists(sourcePath) === false) { return; }
         const destPath = Lib.combine([folderPath.trim(), Lib.getFileName(sourcePath)]);
         const folderName = Lib.getFileName(folderPath.trim().replace(/[\\/]+$/, ""));
-        const err = await WV_File.Move(sourcePath, destPath);
-        if (err !== "") {
-            Toast.show(err, 1000 * 3);
-            return;
-        }
+        if (!this.M.fileLoad.beginFileMutation()) return;
+        try {
+            const err = await WV_File.Move(sourcePath, destPath);
+            if (err !== "") {
+                Toast.show(err, 1000 * 3);
+                return;
+            }
+            this.M.fileLoad.clearUndoHistory();
 
-        const arFile = this.M.fileLoad.getWaitingFile();
-        const index = arFile.indexOf(sourcePath);
-        if (index !== -1) {
-            arFile.splice(index, 1);
-            this.M.mainFileList.init();
-            await this.M.fileLoad.showFile(index);
-        }
+            const arFile = this.M.fileLoad.getWaitingFile();
+            const index = arFile.indexOf(sourcePath);
+            if (index !== -1) {
+                arFile.splice(index, 1);
+                this.M.mainFileList.init();
+                await this.M.fileLoad.showFile(index);
+            }
 
-        Toast.show(this.M.i18n.t("msg.moveFileToCompleted", { name: folderName }), 1000 * 3);
+            Toast.show(this.M.i18n.t("msg.moveFileToCompleted", { name: folderName }), 1000 * 3);
+        } finally { this.M.fileLoad.endFileMutation(); }
     }
 
     /** 複製目前檔案至指定資料夾 */
@@ -953,13 +960,16 @@ export class ScriptFile {
         if (await WV_File.Exists(sourcePath) === false) { return; }
         const destPath = Lib.combine([folderPath.trim(), Lib.getFileName(sourcePath)]);
         const folderName = Lib.getFileName(folderPath.trim().replace(/[\\/]+$/, ""));
-        const err = await WV_File.Copy(sourcePath, destPath);
-        if (err !== "") {
-            Toast.show(err, 1000 * 3);
-            return;
-        }
+        if (!this.M.fileLoad.beginFileMutation()) return;
+        try {
+            const err = await WV_File.Copy(sourcePath, destPath);
+            if (err !== "") {
+                Toast.show(err, 1000 * 3);
+                return;
+            }
 
-        Toast.show(this.M.i18n.t("msg.copyFileToCompleted", { name: folderName }), 1000 * 3);
+            Toast.show(this.M.i18n.t("msg.copyFileToCompleted", { name: folderName }), 1000 * 3);
+        } finally { this.M.fileLoad.endFileMutation(); }
     }
 }
 

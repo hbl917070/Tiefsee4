@@ -360,6 +360,133 @@ export const msg = {
         } satisfies LocalizedText),
         //#endregion
 
+        //#region 檔案操作與復原
+        itemInUse: ({
+            "zh-TW": "檔案或資料夾正在使用中，請關閉使用它的程式後再試。",
+            "zh-CN": "文件或文件夹正在使用中，请关闭使用它的程序后重试。",
+            "en": "The file or folder is in use. Close the program using it and try again.",
+            "ja": "ファイルまたはフォルダーが使用中です。使用しているプログラムを閉じてから再度お試しください。",
+            "ru": "Файл или папка используются. Закройте программу, которая их использует, и повторите попытку."
+        } satisfies LocalizedText),
+
+        recycleUnavailable: ({
+            "zh-TW": "此項目無法移至資源回收桶。若要刪除，請選擇「永久刪除」。",
+            "zh-CN": "此项目无法移至回收站。如需删除，请选择「永久删除」。",
+            "en": "This item cannot be moved to the Recycle Bin. To delete it, choose Permanently Delete.",
+            "ja": "この項目をごみ箱に移動できません。削除するには「完全に削除」を選択してください。",
+            "ru": "Невозможно переместить объект в корзину. Для удаления выберите «Удалить без возможности восстановления»."
+        } satisfies LocalizedText),
+
+        networkRecycleUnavailable: ({
+            "zh-TW": "無法將網路位置的項目移至資源回收桶。若要刪除，請選擇「永久刪除」。",
+            "zh-CN": "无法将网络位置的项目移至回收站。如需删除，请选择「永久删除」。",
+            "en": "Items on network locations cannot be moved to the Recycle Bin. To delete, choose Permanently Delete.",
+            "ja": "ネットワーク上の項目をごみ箱に移動できません。削除するには「完全に削除」を選択してください。",
+            "ru": "Невозможно переместить объект из сетевого расположения в корзину. Для удаления выберите «Удалить без возможности восстановления»."
+        } satisfies LocalizedText),
+
+        fileOperationBusy: ({
+            "zh-TW": "檔案操作尚未完成，請稍後再試。",
+            "zh-CN": "文件操作尚未完成，请稍后重试。",
+            "en": "A file operation is still in progress. Please try again.",
+            "ja": "ファイル操作が完了していません。しばらくしてからお試しください。",
+            "ru": "Операция с файлом ещё не завершена. Повторите попытку позже."
+        } satisfies LocalizedText),
+
+        undoRenameTitle: ({
+            "zh-TW": "復原重新命名？",
+            "zh-CN": "撤销重命名？",
+            "en": "Undo rename?",
+            "ja": "名前の変更を元に戻しますか？",
+            "ru": "Отменить переименование?"
+        } satisfies LocalizedText),
+        undoRecycleTitle: ({
+            "zh-TW": "從資源回收筒還原？",
+            "zh-CN": "从回收站还原？",
+            "en": "Restore from Recycle Bin?",
+            "ja": "ごみ箱から復元しますか？",
+            "ru": "Восстановить из корзины?"
+        } satisfies LocalizedText),
+        undoFileName: ({
+            "zh-TW": "檔案名稱",
+            "zh-CN": "文件名",
+            "en": "File name",
+            "ja": "ファイル名",
+            "ru": "Имя файла"
+        } satisfies LocalizedText),
+        undoFolderName: ({
+            "zh-TW": "資料夾名稱",
+            "zh-CN": "文件夹名称",
+            "en": "Folder name",
+            "ja": "フォルダー名",
+            "ru": "Имя папки"
+        } satisfies LocalizedText),
+        undoRestoreTo: ({
+            "zh-TW": "還原成",
+            "zh-CN": "还原为",
+            "en": "Restore as",
+            "ja": "復元後の名前",
+            "ru": "Восстановить как"
+        } satisfies LocalizedText),
+        undoLocation: ({
+            "zh-TW": "位置",
+            "zh-CN": "位置",
+            "en": "Location",
+            "ja": "場所",
+            "ru": "Расположение"
+        } satisfies LocalizedText),
+        undoRestore: ({
+            "zh-TW": "復原",
+            "zh-CN": "还原",
+            "en": "Restore",
+            "ja": "復元",
+            "ru": "Восстановить"
+        } satisfies LocalizedText),
+        undoCancel: ({
+            "zh-TW": "取消",
+            "zh-CN": "取消",
+            "en": "Cancel",
+            "ja": "キャンセル",
+            "ru": "Отмена"
+        } satisfies LocalizedText),
+        undoDiscardQuestion: ({
+            "zh-TW": "要放棄這筆復原紀錄嗎？",
+            "zh-CN": "要放弃此条还原记录吗？",
+            "en": "Discard this undo record?",
+            "ja": "この復元履歴を破棄しますか？",
+            "ru": "Удалить эту запись отмены?"
+        } satisfies LocalizedText),
+        undoDiscard: ({
+            "zh-TW": "放棄紀錄",
+            "zh-CN": "放弃记录",
+            "en": "Discard",
+            "ja": "履歴を破棄",
+            "ru": "Удалить запись"
+        } satisfies LocalizedText),
+        undoKeep: ({
+            "zh-TW": "保留",
+            "zh-CN": "保留",
+            "en": "Keep",
+            "ja": "保持",
+            "ru": "Сохранить"
+        } satisfies LocalizedText),
+
+        undoFailed: ({
+            "zh-TW": "復原失敗：",
+            "zh-CN": "还原失败：",
+            "en": "Undo failed:",
+            "ru": "Не удалось отменить:",
+            "ja": "元に戻せませんでした："
+        } satisfies LocalizedText),
+        undoCompleted: ({
+            "zh-TW": "已完成「復原」",
+            "zh-CN": "已完成「还原」",
+            "en": "Restore completed",
+            "ru": "Восстановление завершено",
+            "ja": "復元が完了しました"
+        } satisfies LocalizedText),
+        //#endregion
+
         //#region 重新命名
         renameFile: ({
             "zh-TW": "重新命名檔案",
