@@ -599,6 +599,13 @@ export const sw = {
                 "ru": "При достижении конца",
                 "ja": "最後のファイルに到達したとき",
             } satisfies LocalizedText),
+            showAskDialog: ({
+                "zh-TW": "顯示詢問視窗",
+                "zh-CN": "显示询问窗口",
+                "en": "Show a confirmation dialog",
+                "ru": "Показать диалог выбора",
+                "ja": "確認ダイアログを表示",
+            } satisfies LocalizedText),
             doNothing: ({
                 "zh-TW": "不做任何事情",
                 "zh-CN": "不做任何事情",

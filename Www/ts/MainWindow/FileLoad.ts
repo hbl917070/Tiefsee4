@@ -123,7 +123,7 @@ export class FileLoad {
         // 自己發起的刪除可能在 bridge 回覆之前先收到 watcher 事件。
         const pendingFileDeletes = new Map<string, number>();
         async function waitUndoTask(id: string): Promise<string> {
-            for (;;) {
+            for (; ;) {
                 const result = JSON.parse(await WV_File.PollUndoTask(id));
                 if (result.done) {
                     if (result.error) throw new Error(result.error);
@@ -502,10 +502,41 @@ export class FileLoad {
             };
         }
 
+        /** 以直向動作清單呈現邊界選擇，避免較長的翻譯擠在同一列。 */
+        function showBoundaryChoice(title: string, actions: { label: string; run: () => void; disabledReason?: string }[]) {
+            const options = actions.map((action, index) => `
+                <div class="boundary-choice__item">
+                    <button type="button" class="msgbox-btn boundary-choice__option" data-index="${index}"${action.disabledReason ? " disabled" : ""}>${Lib.escape(action.label)}</button>
+                    ${action.disabledReason ? `<div class="boundary-choice__reason">${Lib.escape(action.disabledReason)}</div>` : ""}
+                </div>`).join("");
+            const box = M.msgbox.show({
+                size: "expanded",
+                allowHtml: true,
+                isShowBtn: false,
+                txt: `<div class="boundary-choice">
+                    <div class="msgbox-title boundary-choice__title">${Lib.escape(title)}</div>
+                    <div class="boundary-choice__options">${options}</div>
+                    <div class="boundary-choice__footer"><button type="button" class="msgbox-btn boundary-choice__cancel">${Lib.escape(M.i18n.t("msg.undoCancel"))}</button></div>
+                </div>`,
+                funcYes: dom => M.msgbox.close(dom),
+            });
+            box.domMsg.querySelectorAll<HTMLButtonElement>(".boundary-choice__option").forEach(button => {
+                button.addEventListener("click", () => {
+                    const action = actions[Number(button.dataset.index)];
+                    if (!action || action.disabledReason) return;
+                    M.msgbox.close(box.domMsg);
+                    action.run();
+                });
+            });
+            box.domMsg.querySelector(".boundary-choice__cancel")?.addEventListener("click", () => M.msgbox.close(box.domMsg));
+        }
+
         /**
          * 載入下一個資料夾
          */
         async function nextDir(type?: string) {
+
+            if (M.msgbox.isShow()) return;
 
             _flagDir += 1;
 
@@ -516,7 +547,13 @@ export class FileLoad {
                 }
 
                 // 不做任何事情
-                if (type === "none") {
+                if (type === "ask") {
+                    _flagDir = _arDirKey.length - 1;
+                    showBoundaryChoice(M.i18n.t("msg.reachLastDir"), [
+                        { label: M.i18n.t("msg.firstDir"), run: () => { _flagDir = 0; showDir(); } },
+                    ]);
+                }
+                else if (type === "none") {
                     _flagDir = _arDirKey.length - 1;
                 }
                 // 回到第一個資料夾
@@ -545,6 +582,8 @@ export class FileLoad {
          */
         async function prevDir(type?: string) {
 
+            if (M.msgbox.isShow()) return;
+
             _flagDir -= 1;
 
             if (_flagDir < 0) {
@@ -554,7 +593,13 @@ export class FileLoad {
                 }
 
                 // 不做任何事情
-                if (type === "none" || type === "lastFile") {
+                if (type === "ask") {
+                    _flagDir = 0;
+                    showBoundaryChoice(M.i18n.t("msg.reachFirstDir"), [
+                        { label: M.i18n.t("msg.lastDir"), run: () => { _flagDir = _arDirKey.length - 1; showDir(); } },
+                    ]);
+                }
+                else if (type === "none" || type === "lastFile") {
                     _flagDir = 0;
                 }
                 // 前往最後一個資料夾
@@ -1712,6 +1757,7 @@ export class FileLoad {
          * 載入下一個檔案
          */
         async function nextFile() {
+            if (M.msgbox.isShow()) return;
             if (_isLoadFileFinish === false) {
                 console.log("loadFile處理中");
                 return;
@@ -1725,7 +1771,26 @@ export class FileLoad {
             if (_flagFile >= _arFile.length) {
                 const reachLastFile = M.config.settings.other.reachLastFile;
                 // 不做任何事情
-                if (reachLastFile === "none") {
+                if (reachLastFile === "ask") {
+                    _flagFile = _arFile.length - 1;
+                    showBoundaryChoice(M.i18n.t("msg.reachLastFile"), [
+                        {
+                            label: M.i18n.t("msg.firstFile"), run: () => {
+                                _flagFile = 0; showFile();
+                            }
+                        },
+                        {
+                            label: M.i18n.t("msg.nextDir"), run: () => {
+                                if (_flagDir >= _arDirKey.length - 1)
+                                    Toast.show(M.i18n.t("msg.reachLastDir"), 3000);
+                                else
+                                    nextDir("none");
+                            },
+                            disabledReason: _flagDir >= _arDirKey.length - 1 ? M.i18n.t("msg.reachLastDir") : undefined
+                        },
+                    ]);
+                }
+                else if (reachLastFile === "none") {
                     _flagFile = _arFile.length - 1;
                 }
                 // 回到第一個檔案
@@ -1772,6 +1837,7 @@ export class FileLoad {
          * 載入上一個檔案
          */
         async function prevFile() {
+            if (M.msgbox.isShow()) return;
             if (_isLoadFileFinish === false) {
                 console.log("loadFile處理中");
                 return;
@@ -1785,7 +1851,26 @@ export class FileLoad {
             if (_flagFile < 0) {
                 const reachLastFile = M.config.settings.other.reachLastFile;
                 // 不做任何事情
-                if (reachLastFile === "none") {
+                if (reachLastFile === "ask") {
+                    _flagFile = 0;
+                    showBoundaryChoice(M.i18n.t("msg.reachFirstFile"), [
+                        {
+                            label: M.i18n.t("msg.lastFile"), run: () => {
+                                _flagFile = _arFile.length - 1; showFile();
+                            }
+                        },
+                        {
+                            label: M.i18n.t("msg.prevDir"), run: () => {
+                                if (_flagDir <= 0)
+                                    Toast.show(M.i18n.t("msg.reachFirstDir"), 3000);
+                                else
+                                    prevDir("lastFile");
+                            },
+                            disabledReason: _flagDir <= 0 ? M.i18n.t("msg.reachFirstDir") : undefined
+                        },
+                    ]);
+                }
+                else if (reachLastFile === "none") {
                     _flagFile = 0;
                 }
                 // 回到最後一個檔案
@@ -2017,7 +2102,7 @@ export class FileLoad {
                         const result = JSON.parse(await waitUndoTask(await WV_File.RecycleForUndo(path)));
                         err = result.errorCode === "networkRecycleUnavailable" ? M.i18n.t("msg.networkRecycleUnavailable")
                             : result.errorCode === "recycleUnavailable" ? M.i18n.t("msg.recycleUnavailable")
-                            : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
+                                : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
                         permanentlyDeleted = result.permanentlyDeleted === true;
                         if (!err && permanentlyDeleted) M.fileLoad.clearUndoHistory();
                         else if (!err) pushUndo({ kind: "recycle", original: path, current: result.item, identity: "", directory: false });
@@ -2133,7 +2218,7 @@ export class FileLoad {
                         const result = JSON.parse(await waitUndoTask(await WV_File.RecycleForUndo(path)));
                         err = result.errorCode === "networkRecycleUnavailable" ? M.i18n.t("msg.networkRecycleUnavailable")
                             : result.errorCode === "recycleUnavailable" ? M.i18n.t("msg.recycleUnavailable")
-                            : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
+                                : result.errorCode === "itemInUse" ? M.i18n.t("msg.itemInUse") : result.error;
                         permanentlyDeleted = result.permanentlyDeleted === true;
                         if (!err && permanentlyDeleted) M.fileLoad.clearUndoHistory();
                         else if (!err) pushUndo({ kind: "recycle", original: path, current: result.item, identity: "", directory: true });
