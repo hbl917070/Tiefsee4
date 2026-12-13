@@ -256,7 +256,7 @@ public class ClipboardHelper {
     /// </summary>
     public static bool SetClipboardText(string text) {
         try {
-            Clipboard.SetDataObject(text, false, 5, 200); // 存入剪貼簿
+            Clipboard.SetDataObject(text, true, 5, 200); // 完整寫入剪貼簿，讓本程式也能重新讀取
             return true;
         }
         catch {
