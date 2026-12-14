@@ -5,7 +5,7 @@ import { MainToolbar } from "./MainToolbar";
 import { FileLoad } from "./FileLoad";
 import { MainFileList } from "./MainFileList";
 import { MainDirList } from "./MainDirList";
-import { MainExif } from "./MainExif";
+import { InformationPanel } from "./InformationPanel/InformationPanel";
 import { FileShow } from "./FileShow";
 import { FileSort } from "./FileSort";
 import { DirSort } from "./DirSort";
@@ -61,7 +61,7 @@ export class MainWindow {
     public mainFileList;
     public mainDirList;
     public imgSearch;
-    public mainExif;
+    public informationPanel;
     public menu;
     public mainMenu;
     public largeBtn;
@@ -132,7 +132,7 @@ export class MainWindow {
         const _mainFileList = this.mainFileList = new MainFileList(this);
         const _mainDirList = this.mainDirList = new MainDirList(this);
         const _imgSearch = this.imgSearch = new ImgSearch(this);
-        const _mainExif = this.mainExif = new MainExif(this);
+        const _informationPanel = this.informationPanel = new InformationPanel(this);
         const _mainToolbar = this.mainToolbar = new MainToolbar(this);
         const _menu = this.menu = new Menu(this);
         const _mainMenu = this.mainMenu = new MainMenu(this);
@@ -1049,12 +1049,12 @@ export class MainWindow {
             _mainDirList.setImgNumber(_config.settings.layout.dirListImgNumber);
             if (isStart) { _mainDirList.setItemWidth(_config.settings.layout.dirListShowWidth); }
 
-            _mainExif.setEnabled(_config.settings.layout.mainExifEnabled); // 詳細資料視窗
-            if (isStart) { _mainExif.setItemWidth(_config.settings.layout.mainExifShowWidth); }
+            _informationPanel.setEnabled(_config.settings.layout.mainExifEnabled); // 詳細資料視窗
+            if (isStart) { _informationPanel.setItemWidth(_config.settings.layout.mainExifShowWidth); }
             cssRoot.style.setProperty("--mainExifMaxLine", _config.settings.layout.mainExifMaxLine + ""); // 顯示的最大行數(1~1000)
-            _mainExif.setHorizontal(_config.settings.layout.mainExifHorizontal); // 寬度足夠時，橫向排列
-            _mainExif.setRelatedFilesEnabled(_config.settings.layout.relatedFilesEnabled); // 顯示相關檔案
-            _mainExif.setMapProvider(_config.settings.layout.mainExifMapProvider); // GPS 地圖來源
+            _informationPanel.setHorizontal(_config.settings.layout.mainExifHorizontal); // 寬度足夠時，橫向排列
+            _informationPanel.setRelatedFilesEnabled(_config.settings.layout.relatedFilesEnabled); // 顯示相關檔案
+            _informationPanel.setMapProvider(_config.settings.layout.mainExifMapProvider); // GPS 地圖來源
 
             // -----------
 
@@ -1143,7 +1143,7 @@ export class MainWindow {
             // 更新拖曳條的位置
             _mainFileList.dragbar.setType((filePanelOrder > imagePanelOrder) ? "left" : "right");
             _mainDirList.dragbar.setType((dirPanelOrder > imagePanelOrder) ? "left" : "right");
-            _mainExif.dragbar.setType((infoPanelOrder > imagePanelOrder) ? "left" : "right");
+            _informationPanel.dragbar.setType((infoPanelOrder > imagePanelOrder) ? "left" : "right");
         }
 
         /**

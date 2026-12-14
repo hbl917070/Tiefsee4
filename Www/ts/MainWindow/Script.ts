@@ -1995,7 +1995,7 @@ export class ScriptWindow {
     public enabledMainExif(val?: boolean) {
         if (val === undefined) { val = !this.M.config.settings.layout.mainExifEnabled }
         this.M.mainMenu.setMenuLayoutCheckState(this.btnMainExif, val);
-        this.M.mainExif.setEnabled(val);
+        this.M.informationPanel.setEnabled(val);
     }
 
     /** 啟用或關閉 視窗最大化 */

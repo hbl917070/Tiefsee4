@@ -225,22 +225,22 @@ export class FileShow {
             if (groupType === GroupType.none || groupType === GroupType.welcome) {
                 M.mainFileList.setHide(true); // 暫時隱藏 檔案預覽視窗
                 M.mainDirList.setHide(true); // 暫時隱藏 資料夾預覽視窗
-                M.mainExif.setHide(true); // 暫時隱藏 詳細資料視窗
+                M.informationPanel.setHide(true); // 暫時隱藏 詳細資料視窗
                 M.largeBtn.setHide(true); // 暫時隱藏 大型切換按鈕
             } else if (groupType === GroupType.img || groupType === GroupType.imgs || groupType === GroupType.video) {
                 M.mainFileList.setHide(false); // 解除隱藏 檔案預覽視窗
                 M.mainDirList.setHide(false); // 解除隱藏 資料夾預覽視窗
-                M.mainExif.setHide(false); // 解除隱藏 詳細資料視窗
+                M.informationPanel.setHide(false); // 解除隱藏 詳細資料視窗
                 M.largeBtn.setHide(false); // 解除隱藏 大型切換按鈕
             } else if (groupType === GroupType.bulkView) {
                 M.mainFileList.setHide(true); // 暫時隱藏 檔案預覽視窗
                 M.mainDirList.setHide(false); // 解除隱藏 資料夾預覽視窗
-                M.mainExif.setHide(true); // 暫時隱藏 詳細資料視窗
+                M.informationPanel.setHide(true); // 暫時隱藏 詳細資料視窗
                 M.largeBtn.setHide(true); // 暫時隱藏 大型切換按鈕
             } else {
                 M.mainFileList.setHide(false); // 解除隱藏 檔案預覽視窗
                 M.mainDirList.setHide(false); // 解除隱藏 資料夾預覽視窗
-                M.mainExif.setHide(false); // 解除隱藏 詳細資料視窗
+                M.informationPanel.setHide(false); // 解除隱藏 詳細資料視窗
                 M.largeBtn.setHide(true); // 暫時隱藏 大型切換按鈕
             }
 
@@ -561,7 +561,7 @@ export class FileShow {
             if (await initTiefseeviewDisplay(() => requestRevision === viewLoadRevision) === false) return;
             _isLoaded = true;
             if (Number.isFinite(duration) && duration > 0) {
-                M.mainExif.updateVideoDuration(duration);
+                M.informationPanel.updateVideoDuration(duration);
             }
         }
 

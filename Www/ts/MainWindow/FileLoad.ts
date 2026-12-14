@@ -1129,7 +1129,7 @@ export class FileLoad {
                 if (_isBulkView === false && noLoad === false) { // 在讀取完資料夾名單前，先顯示圖片
                     await showFileUpdataImg(fileInfo2, signal);
                     if (signal?.aborted === true && await stopIfAborted()) return;
-                    M.mainExif.init(fileInfo2, true); // 初始化exif
+                    M.informationPanel.init(fileInfo2, true); // 初始化exif
                 }
 
                 try {
@@ -1425,7 +1425,7 @@ export class FileLoad {
             updateTitle();
 
             if (noLoad === false) {
-                M.mainExif.init(fileInfo2, true);
+                M.informationPanel.init(fileInfo2, true);
                 await showFileUpdataImg(fileInfo2);
             }
 
@@ -1557,7 +1557,7 @@ export class FileLoad {
                 return;
             }
             if (fileInfo2.Type !== "none") {
-                M.mainExif.init(fileInfo2); // 初始化exif
+                M.informationPanel.init(fileInfo2); // 初始化exif
                 await showFileUpdataUI();
             }
 
@@ -1597,7 +1597,7 @@ export class FileLoad {
                     _groupType = GroupType.img;
                     // 高風險 entry 不會經過一般 materialize preview 流程，
                     // 仍需初始化 MainExif，讓 archive mode 隱藏「相關檔案」頁籤。
-                    M.mainExif.init(fileInfo, true);
+                    M.informationPanel.init(fileInfo, true);
                     if (_isBulkView) {
                         // 高風險 entry 不能直接進入圖片 viewer，否則會繞過
                         // showFileUpdataImg 的大量瀏覽分流，造成工具列與內容不同步。
@@ -1617,7 +1617,7 @@ export class FileLoad {
                 // archive mode 的列表是 userDefined；在真正取得 entry 類型後，
                 // 讓影片/PDF/文字走原本的 dispatch，而不是沿用 archive 的 unknown。
                 _groupType = fileToGroupType(resolved.fileInfo);
-                M.mainExif.init(resolved.fileInfo);
+                M.informationPanel.init(resolved.fileInfo);
                 await showFileUpdataImg(resolved.fileInfo);
             }
             catch (error) {
@@ -2563,7 +2563,7 @@ export class FileLoad {
 
                 if (data.Key !== "fileList") { return; }
 
-                M.mainExif.updateFileWatcher(data);
+                M.informationPanel.updateFileWatcher(data);
 
                 if (data.ChangeType === "deleted") { // 刪除檔案
 

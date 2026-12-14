@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true
+  },
+  "include": ["**/*.ts", "../ts/d/**/*.d.ts", "../ts/DateExtensions.ts", "../ts/wgsl.d.ts"],
+  "exclude": ["../node_modules"]
+}

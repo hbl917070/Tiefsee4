@@ -11,7 +11,7 @@ npm run test:watch  # 持續監看並重跑
 
 目前鎖定的 Vitest 5.1.2 支援 Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`，與下方 WebView 測試工具的最低版本需求不同。測試使用單一 worker 與 `--no-isolate` 以降低啟動成本，因此各測試檔共用執行環境；新增會修改全域狀態、計時器或 DOM 的測試時，應在測試後還原狀態，或為需要隔離的測試調整執行設定。
 
-`it.fails` 標記已知問題：目前預期斷言失敗；修復後須將其改為一般 `it`。Vitest 不執行 TypeScript 型別檢查，產品程式仍需依 `AGENTS.md` 執行 `tsc --noEmit`。測試檔位於產品 `tsconfig.json` 的檢查範圍之外。
+`it.fails` 標記已知問題：目前預期斷言失敗；修復後須將其改為一般 `it`。Vitest 不執行 TypeScript 型別檢查，產品程式仍需依 `AGENTS.md` 執行 `tsc --noEmit`。測試檔位於產品 `tsconfig.json` 的檢查範圍之外。 測試程式另有 `tests/tsconfig.json`，可在 `Www` 執行 `.\node_modules\.bin\tsc.cmd --noEmit --pretty false -p tests/tsconfig.json` 檢查其型別；此檢查不取代產品程式的型別檢查。
 
 ## 測試方式
 
