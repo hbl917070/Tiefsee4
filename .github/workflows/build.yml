@@ -28,6 +28,13 @@ jobs:
           cd Www
           npm ci
 
+      - name: Run frontend tests
+        working-directory: Www
+        run: npm test
+
+      - name: Run C# tests
+        run: dotnet run --project Tests/Tiefsee.Tests/Tiefsee.Tests.csproj -p:BuildNativeHost=false
+
       - name: Install Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y

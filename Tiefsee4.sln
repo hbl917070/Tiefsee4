@@ -20,6 +20,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "TiefseeNativeHost", "Tiefse
 		{BC091E06-4906-4B69-8CBA-D1DA4998E8DB} = {BC091E06-4906-4B69-8CBA-D1DA4998E8DB}
 	EndProjectSection
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tests", "Tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tiefsee.Tests", "Tests\Tiefsee.Tests\Tiefsee.Tests.csproj", "{F088BD23-7BC5-48A3-A153-0A074B339D9F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -72,9 +76,20 @@ Global
 		{BDB755C5-03FE-4C54-B21D-1A84D3A4F7E2}.Release|x64.Build.0 = Release|x64
 		{BDB755C5-03FE-4C54-B21D-1A84D3A4F7E2}.Release|x86.ActiveCfg = Release|x64
 		{BDB755C5-03FE-4C54-B21D-1A84D3A4F7E2}.Release|x86.Build.0 = Release|x64
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Debug|x64.Build.0 = Debug|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Debug|x86.Build.0 = Debug|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Release|x64.ActiveCfg = Release|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Release|x64.Build.0 = Release|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Release|x86.ActiveCfg = Release|Any CPU
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F088BD23-7BC5-48A3-A153-0A074B339D9F} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {617C72A3-DC94-484E-92D5-CC992CA32DB7}

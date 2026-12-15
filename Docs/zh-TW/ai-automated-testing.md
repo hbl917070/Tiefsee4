@@ -13,6 +13,22 @@ npm run test:watch  # 持續監看並重跑
 
 `it.fails` 標記已知問題：目前預期斷言失敗；修復後須將其改為一般 `it`。Vitest 不執行 TypeScript 型別檢查，產品程式仍需依 `AGENTS.md` 執行 `tsc --noEmit`。測試檔位於產品 `tsconfig.json` 的檢查範圍之外。 測試程式另有 `tests/tsconfig.json`，可在 `Www` 執行 `.\node_modules\.bin\tsc.cmd --noEmit --pretty false -p tests/tsconfig.json` 檢查其型別；此檢查不取代產品程式的型別檢查。
 
+## C# 測試
+
+`Tests/Tiefsee.Tests` 使用 MSTest 和 Microsoft Testing Platform，直接參考產品專案；需要 Windows x64、.NET 10 SDK 及產品所需的 Windows SDK。每輪建置前依下方流程關閉所有 Tiefsee 執行個體，從 repo 根目錄執行：
+
+在 Visual Studio 開啟 `Tiefsee4.sln` 後，方案總管的 `Tests` 資料夾中可找到 `Tiefsee.Tests`。使用「測試 → 測試總管」建置並執行或偵錯個別測試；若方案原本已開啟，請先確認並保存 IDE 中的修改，再重新載入方案。
+
+```powershell
+dotnet run --project Tests/Tiefsee.Tests/Tiefsee.Tests.csproj -p:BuildNativeHost=false
+```
+
+測試涵蓋檔案監看事件合併、PSD 解碼及 JPEG EXIF 讀取，圖片測試會使用獨立暫存副本並檢查檔案是否釋放。這些測試不需啟動 Tiefsee；HTTP 路由、完整 UI 及不同 Windows 檔案系統行為仍需另外驗證。建置後若程式碼沒有變動，可加上 `--no-build` 只執行測試。
+
+後續測試範圍與目錄規劃見 [C# 測試規劃](csharp-testing-plan.md)。
+
+GitHub Actions 的 `Build Tiefsee` workflow 已設定在 Windows runner 執行前端與 C# 測試；任一測試命令失敗會使建置工作失敗。該 workflow 在推送至 `master` 或建立／更新目標為 `master` 的 pull request 時執行。
+
 ## 測試方式
 
 使用專案內的 `tiefsee-webview` MCP server，透過 CDP 對 Debug WebView2 視窗送出真實滑鼠、滾輪及鍵盤輸入。工具依 Tiefsee 的 `windowId` 指定視窗，因此同時開多個視窗時不依賴分頁順序、桌面焦點或全局輸入。DOM 讀取只用來辨識控件和驗證狀態，不用 `element.click()`、DOM 修改或應用程式 API 代替使用者操作。

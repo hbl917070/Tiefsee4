@@ -58,6 +58,9 @@
 		<PackageReference Include="Sdcb.LibRaw.runtime.win64" Version="0.21.1" />
 		<PackageReference Include="SharpSevenZip" Version="2.0.130" GeneratePathProperty="true" />
 	</ItemGroup>
+	<ItemGroup>
+		<InternalsVisibleTo Include="Tiefsee.Tests" />
+	</ItemGroup>
 
 	<!-- Assets 依用途分別映射到輸出目錄，不整個資料夾複製。 -->
 	<ItemGroup>

@@ -19,6 +19,11 @@
 
 /Output
 
+/Tests/Tiefsee.Tests/bin
+/Tests/Tiefsee.Tests/obj
+/Tests/FileWatcherEventTests/bin
+/Tests/FileWatcherEventTests/obj
+
 /TiefseeLauncherDll/obj
 /TiefseeLauncherDll/bin
 
