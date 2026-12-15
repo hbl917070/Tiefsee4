@@ -1,0 +1,5 @@
+# 這些素材含二進位像素，即使恰好沒有 NUL byte 也不可轉換換行。
+*.pbm binary
+*.pgm binary
+*.ppm binary
+*.pfm binary
