@@ -39,7 +39,7 @@ export class InformationPanelRelated {
 			const itemText = item.text;
 			const domBox = await this.items.create(itemPath, itemText, path);
 			if (!isCurrent()) { return; }
-			const itemKey = itemPath.toLowerCase();
+			const itemKey = itemPath;
 			// 載入開始時已清空版本表；有紀錄表示這個檔案在載入期間發生變更。
 			if (this.fileRevisions.has(itemKey)) { continue; }
 			if (this.findRelatedBox(itemPath)) { continue; }
@@ -84,13 +84,12 @@ export class InformationPanelRelated {
 
 	// 取得要操作的dom，null 表示不存在此
 	private findRelatedBox(path: string) {
-		path = path.toLowerCase();
 		let arContentRelated = this.container.querySelectorAll(".mainExifRelatedBox");
 		for (let i = 0; i < arContentRelated.length; i++) {
 			const item = arContentRelated[i];
 			let dataPath = item.getAttribute("data-path");
 			if (dataPath !== null) {
-				if (dataPath.toLowerCase() === path) {
+				if (dataPath === path) {
 					return item;
 				}
 			}
@@ -105,11 +104,11 @@ export class InformationPanelRelated {
 		const load = this.activeLoad;
 		if (load === null || !load.isCurrent()) { return; }
 		if (fileWatcherData.ChangeType === "changed") { return; }
-		const key = fileWatcherData.FullPath.toLowerCase();
+		const key = fileWatcherData.FullPath;
 		const version = (this.fileRevisions.get(key) ?? 0) + 1;
 		this.fileRevisions.set(key, version);
 		if (fileWatcherData.OldFullPath) {
-			const oldKey = fileWatcherData.OldFullPath.toLowerCase();
+			const oldKey = fileWatcherData.OldFullPath;
 			if (oldKey !== key) {
 				this.fileRevisions.set(oldKey, (this.fileRevisions.get(oldKey) ?? 0) + 1);
 			}

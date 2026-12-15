@@ -89,4 +89,36 @@ describe("詳細資料面板：非同步整合", () => {
         ]);
     });
 
+
+    it("區分大小寫的相關檔案可共存，刪除一筆不影響另一筆", async () => {
+        const list = deferred<any[]>();
+        vi.spyOn(WebAPI, "getRelatedFileList").mockReturnValue(list.promise as any);
+        const container = fakeContainer();
+        const panel = new InformationPanelRelated(mainWindow, container as any, () => 1);
+        const lifecycle = new InformationPanelLoadLifecycle();
+        const pending = panel.loadRelated(lifecycle.begin(file("C:\\sample.jpg"), "related", false, () => "C:\\sample.jpg"));
+        await panel.updateFileWatcher({ ChangeType: "deleted", FullPath: "C:\\sample.txt", OldFullPath: "" } as FileWatcherData);
+        list.resolve([
+            { path: "C:\\sample.txt", text: "已刪除" },
+            { path: "C:\\Sample.txt", text: "應保留" },
+        ]);
+        vi.spyOn(panel as any, "getRelatedBtnAdd").mockResolvedValue({ textContent: "新增" });
+        await pending;
+        expect(container.children.map(item => ({ path: item.path, text: item.textContent }))).toEqual([
+            { path: "C:\\Sample.txt", text: "應保留" },
+        ]);
+    });
+
+    it("同時載入僅大小寫不同的兩個相關檔案", async () => {
+        vi.spyOn(WebAPI, "getRelatedFileList").mockResolvedValue([
+            { path: "C:\\sample.txt", text: "第一筆" },
+            { path: "C:\\Sample.txt", text: "第二筆" },
+        ] as any);
+        const container = fakeContainer();
+        const panel = new InformationPanelRelated(mainWindow, container as any, () => 1);
+        const lifecycle = new InformationPanelLoadLifecycle();
+        await panel.loadRelated(lifecycle.begin(file("C:\\sample.jpg"), "related", false, () => "C:\\sample.jpg"));
+        expect(container.children.map(item => item.textContent)).toEqual(["第一筆", "第二筆"]);
+    });
+
 });
