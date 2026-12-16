@@ -29,6 +29,7 @@ public sealed class ImageProcessingService {
     private const long WebGLPreviewMaxPixels = 8L * 1024 * 1024;
     private const long VipsStreamThresholdBytes = 256L * 1024 * 1024;
     private const string VipsTileAlgorithmVersion = "source-region-v6-jpg100";
+    internal const string RawPreviewCacheVersion = "raw-preview-v2";
     private const int ShellThumbnailMaxConcurrency = 4;
     private static readonly SemaphoreSlim ShellThumbnailLimiter = new(
         ShellThumbnailMaxConcurrency,
@@ -670,25 +671,34 @@ public sealed class ImageProcessingService {
         // 找出最大的縮圖
         int maxWidth = -1;
         ProcessedImage processedImage = null;
+        byte[] jpegData = null;
         for (int i = 0; i < thumbCount; i++) {
+            ProcessedImage thumbnail = null;
             try {
                 r.UnpackThumbnail(i);
-                var thumbnail = r.MakeDcrawMemoryThumbnail();
+                thumbnail = r.MakeDcrawMemoryThumbnail();
                 var w = thumbnail.Width;
                 var h = thumbnail.Height;
                 if (w < minSize || h < minSize) {
-                    thumbnail.Dispose();
                     continue;
                 }
                 if (w > maxWidth) {
+                    byte[] candidateJpeg = null;
+                    if (thumbnail.ImageType == ProcessedImageType.Jpeg) {
+                        candidateJpeg = thumbnail.AsSpan<byte>().ToArray();
+                        // LibRaw 可能只傳回 TIFF 預覽的第一個 JPEG strip，但仍回報完整預覽的尺寸。
+                        using var jpeg = NetVips.Image.NewFromBuffer(candidateJpeg);
+                        if (jpeg.Width != w || jpeg.Height != h) { continue; }
+                    }
+                    processedImage?.Dispose();
                     maxWidth = w;
                     processedImage = thumbnail;
-                }
-                else {
-                    thumbnail.Dispose();
+                    jpegData = candidateJpeg;
+                    thumbnail = null;
                 }
             }
             catch { }
+            finally { thumbnail?.Dispose(); }
         }
 
         // 如果沒有縮圖，就回傳 null
@@ -704,7 +714,7 @@ public sealed class ImageProcessingService {
         Debug.WriteLine("讀取Raw縮圖: " + $"w:{width} h:{height} type:{processedImage.ImageType}");
 
         if (processedImage.ImageType == ProcessedImageType.Jpeg) {
-            ms = new MemoryStream(processedImage.AsSpan<byte>().ToArray());
+            ms = new MemoryStream(jpegData);
         }
         else {
             var vips = ProcessedImageToVipsImage(processedImage);
@@ -1160,7 +1170,8 @@ public sealed class ImageProcessingService {
 
         int sourceOrientation = GetImgExifOrientation(path);
         string orientationSuffix = sourceOrientation == 1 ? "" : $"_o{sourceOrientation}";
-        string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{orientationSuffix}_{scale}_jpg100_v1.jpg"; // 暫存檔案名稱
+        string rawVersion = vipsType == "rawThumbnail" ? "_" + RawPreviewCacheVersion : "";
+        string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{orientationSuffix}_{scale}_jpg100_v1{rawVersion}.jpg"; // 暫存檔案名稱
         string filePath = Path.Combine(_tempDirImgZoom, hashName); // 暫存檔案的路徑
 
         // 如果檔案已經存在，就直接回傳
@@ -1204,7 +1215,9 @@ public sealed class ImageProcessingService {
             throw new ArgumentOutOfRangeException(nameof(tileSize));
         }
 
-        string decoderKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{vipsType}\n{fileType}")));
+        string decoder = $"{vipsType}\n{fileType}";
+        if (vipsType == "rawThumbnail") { decoder += "\n" + RawPreviewCacheVersion; }
+        string decoderKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(decoder)));
         FileInfo sourceInfo = new(path);
         string sourceVersion = $"{sourceInfo.Length}_{sourceInfo.LastWriteTimeUtc.Ticks}";
         string cacheName = $"{FileTypeHelper.FileToHash(path)}_{sourceVersion}_{decoderKey}_{VipsTileAlgorithmVersion}_{scale.ToString("R", CultureInfo.InvariantCulture)}_{tileSize}_{gutter}_{tileX}_{tileY}.png";
@@ -1513,6 +1526,8 @@ public sealed class ImageProcessingService {
     private string PathToImgProcessed(string path, string vipsType, string ext = "jpg") {
         // 更換 JPEG 預處理品質後隔離舊有損快取，避免舊檔被當成 Q100 結果重用。
         string cacheVersion = ext.Equals("jpg", StringComparison.OrdinalIgnoreCase) ? "_jpg100_v1" : "";
+        // 避免舊版把不完整的 RAW JPEG 預覽存入的快取繼續被重用。
+        if (vipsType == "rawThumbnail" || vipsType == "rawThumbnail_autorot") { cacheVersion += "_" + RawPreviewCacheVersion; }
         string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{cacheVersion}.{ext}"; // 暫存檔案名稱
         string filePath = Path.Combine(_tempDirImgProcessed, hashName); // 暫存檔案的路徑
         if (Directory.Exists(_tempDirImgProcessed) == false) {

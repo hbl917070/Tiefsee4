@@ -45,7 +45,7 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
             return;
         }
 
-        if (HeadersAdd304(d, path)) { return; }
+        if (HeadersAdd304(d, path, arType.Contains("rawThumbnail") ? ImageProcessingService.RawPreviewCacheVersion : null)) { return; }
 
         ImageInitInfo imgInfo = new();
         // 依序嘗試不同解碼方式，找到第一個可成功取得尺寸的結果
@@ -76,7 +76,7 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
         string vipsType = d.args["vipsType"];
 
         if (await CheckFileExist(d, path) == false) { return; }
-        if (HeadersAdd304(d, path)) { return; }
+        if (HeadersAdd304(d, path, vipsType == "rawThumbnail" ? ImageProcessingService.RawPreviewCacheVersion : null)) { return; }
 
         string imgPath = null;
         // vips 轉檔可能較久，加入超時機制避免無限等待
@@ -189,16 +189,17 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
     }
 
     /// <summary>
-    /// 讀取 raw 圖片內嵌縮圖並回傳 BMP
+    /// 讀取 raw 內嵌縮圖；沒有可用縮圖時回退完整解碼。
     /// </summary>
     private async Task ImgRawThumbnail(RequestData d) {
         string path = Uri.UnescapeDataString(d.args["path"]);
 
         if (await CheckFileExist(d, path) == false) { return; }
-        if (HeadersAdd304(d, path)) { return; }
+        if (HeadersAdd304(d, path, ImageProcessingService.RawPreviewCacheVersion)) { return; }
 
-        d.context.Response.ContentType = "image/bmp";
-        using var stream = _imageProcessingService.RawThumbnail_PathToStream(path, 800, out int width, out int height);
+        d.context.Response.ContentType = "image/jpeg";
+        using var stream = _imageProcessingService.Raw_PathToFile(path, thumbnail: true, minSize: 800);
+        stream.Position = 0;
         await WriteStream(d, stream);
     }
 

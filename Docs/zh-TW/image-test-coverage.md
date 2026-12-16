@@ -26,7 +26,7 @@
 | sct、mef | magick | 現有工具未能產生可用素材；MEF 為相機 RAW，待有可散布的真實素材 |
 | dds | uwp、magick 備援 | 未壓縮色塊已測 magick 路徑；本機 UWP 無法辨識此樣本，Windows 版本與其他 DDS 變體仍待測 |
 | jxr、wdp、hdp | hdrfix、uwp 備援 | 自製 SDR JPEG XR 經 UWP 測試色塊與刪檔；WDP／HDP 為同一檔案的副檔名複本，尚未涵蓋 hdrfix 外掛及 HDR 編碼 |
-| dng | raw 縮圖或完整解碼 | 自製 Bayer RAW 已測完整解碼、預覽選取、縮圖過小或不存在時的後備及刪檔；多 JPEG strip 預覽問題見下方 |
+| dng | raw 縮圖或完整解碼 | 自製 Bayer RAW 已測完整解碼、預覽選取、縮圖過小、不存在或 JPEG 尺寸不符時的後備及刪檔 |
 | crw、raf、cr2、mrw、nef、x3f、pef、orf、rw2、arw、erf、sr2、srw | raw 縮圖或完整解碼 | 待補可散布的相機素材；自製 DNG 不代表這些相機格式已涵蓋 |
 | afphoto、afdesign、af | extractPng | 待補可散布的實際檔案 |
 | clip | clip 預覽 | 待補可散布的實際檔案 |
@@ -41,7 +41,7 @@ GIF 的 `animation.gif` 在檔案中記錄重複兩次；MetadataExtractor 的�
 
 自製雙幀 `synthetic-multiframe.dcm` 可由 pydicom 讀取，ImageMagick 完整讀取時可取得兩幀，但產品使用的單圖讀取路徑回報 `insufficient image data`；重現測試標記 Ignore。此結果只針對此素材，不能推論所有多幀 DICOM 都受影響。
 
-自製 `synthetic-preview-strips.dng` 的 JPEG 預覽為 1200 × 800，分成 10 個 strip；tifffile 可讀出完整影像。目前產品回報預覽尺寸為 1200 × 800，但傳回的 JPEG 只有首個 1200 × 80 strip。重現測試標記 Ignore；尚未確認真實相機檔案的影響範圍。
+自製 `synthetic-preview-strips.dng` 的 JPEG 預覽為 1200 × 800，分成 10 個 strip；tifffile 可讀出完整影像，但 LibRaw 傳回的 JPEG 只有首個 1200 × 80 strip。產品檢查 JPEG 標頭尺寸，尺寸不符時拒用該預覽並在 RAW 開啟流程回退完整解碼；沒有拼接各 strip。測試用的 7 個真實 RAW 預覽尺寸與 LibRaw 回報一致，另 2 個沒有符合大小條件的預覽；樣本不足以推論真實檔案的整體影響範圍。
 
 ## 維護原則與後續範圍
 
