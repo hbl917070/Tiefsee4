@@ -147,6 +147,86 @@ public sealed class ArchivePreviewTests {
         Assert.AreEqual("content", await File.ReadAllTextAsync(await _service.GetEntryPathAsync(session.sessionId, session.entries[0].entryId)));
     }
 
+    // ZIP 可先讀取目錄；未輸入密碼時禁止解壓，錯誤密碼不妨礙後續使用正確密碼。
+    [TestMethod]
+    public async Task EncryptedZipRequiresCorrectPasswordBeforeExtraction() {
+        CopyEncryptedFixture("password-aes.zip");
+        var locked = await _service.OpenAsync(_archive, "", Window1);
+        Assert.IsTrue(locked.hasEncryptedEntries);
+        Assert.IsFalse(locked.isPasswordVerified);
+        var entry = locked.entries.Single(item => item.name == "message.txt");
+        var required = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+            () => _service.GetEntryPathAsync(locked.sessionId, entry.entryId));
+        Assert.AreEqual("passwordRequired", required.ErrorCode);
+        Assert.AreEqual(401, required.StatusCode);
+        Assert.AreEqual(0, Directory.GetFiles(locked.tempDirectory, "*", SearchOption.AllDirectories).Length);
+
+        var wrong = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+            () => _service.OpenAsync(_archive, "incorrect", Window1));
+        Assert.AreEqual("passwordIncorrect", wrong.ErrorCode);
+        Assert.AreEqual(401, wrong.StatusCode);
+        var unlocked = await _service.OpenAsync(_archive, "tiefsee-test", Window1);
+        Assert.AreEqual(locked.sessionId, unlocked.sessionId);
+        Assert.IsTrue(unlocked.isPasswordVerified);
+        Assert.AreEqual("Tiefsee encrypted fixture", await File.ReadAllTextAsync(
+            await _service.GetEntryPathAsync(unlocked.sessionId, entry.entryId)));
+    }
+
+    // 加密 7z 檔頭無法先列出檔名；缺少或錯誤密碼應拒絕，正確密碼可開啟並解壓。
+    [TestMethod]
+    public async Task Encrypted7zHeaderRequiresPasswordToOpen() {
+        CopyEncryptedFixture("password-header.7z");
+        var required = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+            () => _service.OpenAsync(_archive, "", Window1));
+        Assert.AreEqual("passwordRequired", required.ErrorCode);
+        Assert.AreEqual(401, required.StatusCode);
+        var wrong = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+            () => _service.OpenAsync(_archive, "incorrect", Window1));
+        Assert.AreEqual("passwordIncorrect", wrong.ErrorCode);
+        Assert.AreEqual(401, wrong.StatusCode);
+        var unlocked = await _service.OpenAsync(_archive, "tiefsee-test", Window1);
+        Assert.IsTrue(unlocked.hasEncryptedEntries);
+        Assert.IsTrue(unlocked.isPasswordVerified);
+        var entry = unlocked.entries.Single(item => item.name == "message.txt");
+        Assert.AreEqual("Tiefsee encrypted fixture", await File.ReadAllTextAsync(
+            await _service.GetEntryPathAsync(unlocked.sessionId, entry.entryId)));
+    }
+
+    // 密碼僅由同一服務實例在記憶體快取；關閉 session 後可重用，新實例則須重新輸入。
+    [TestMethod]
+    [DataRow("password-aes.zip")]
+    [DataRow("password-header.7z")]
+    public async Task VerifiedPasswordIsReusedOnlyWithinService(string fixture) {
+        CopyEncryptedFixture(fixture);
+        var unlocked = await _service.OpenAsync(_archive, "tiefsee-test", Window1);
+        Assert.IsTrue(unlocked.isPasswordVerified);
+        Assert.IsTrue(_service.Close(unlocked.sessionId, Window1));
+        var reopened = await _service.OpenAsync(_archive, "", Window2);
+        Assert.IsTrue(reopened.isPasswordVerified);
+        Assert.AreEqual("Tiefsee encrypted fixture", await File.ReadAllTextAsync(
+            await _service.GetEntryPathAsync(reopened.sessionId, reopened.entries.Single().entryId)));
+        _service.Dispose();
+
+        using var fresh = new ArchivePreviewService(Path.Combine(_temp, "fresh-preview"));
+        if (fixture.EndsWith(".7z", StringComparison.Ordinal)) {
+            var required = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+                () => fresh.OpenAsync(_archive, "", Window1));
+            Assert.AreEqual("passwordRequired", required.ErrorCode);
+        }
+        else {
+            var locked = await fresh.OpenAsync(_archive, "", Window1);
+            Assert.IsFalse(locked.isPasswordVerified);
+            var required = await Assert.ThrowsExactlyAsync<ArchivePreviewException>(
+                () => fresh.GetEntryPathAsync(locked.sessionId, locked.entries.Single().entryId));
+            Assert.AreEqual("passwordRequired", required.ErrorCode);
+        }
+    }
+
+    private void CopyEncryptedFixture(string name) {
+        _archive = Path.Combine(_temp, name);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", name), _archive);
+    }
+
     private void CreateArchive(params (string Name, string Content)[] entries) {
         using var zip = ZipFile.Open(_archive, ZipArchiveMode.Create);
         foreach (var (name, content) in entries) {

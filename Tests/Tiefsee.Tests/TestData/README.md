@@ -2,6 +2,8 @@
 
 這些圖片由程式產生，可隨專案散布，不包含個人資料。
 
+- `password-aes.zip`、`password-header.7z`：自行產生的加密測試壓縮檔，皆包含 UTF-8 文字檔 `message.txt`，內容為 `Tiefsee encrypted fixture`（無換行），測試密碼為 `tiefsee-test`。ZIP 使用 AES-256 加密資料，7z 同時加密檔頭；前者可在未提供密碼時列出目錄，後者需要密碼才能列出。以 NanaZip 7.0 的 `7z` 命令在只含該文字檔的資料夾分別執行 `7z a -tzip password-aes.zip message.txt -ptiefsee-test -mem=AES256 -mtc=off -mta=off` 和 `7z a -t7z password-header.7z message.txt -ptiefsee-test -mhe=on -mtc=off -mta=off` 產生；加密鹽值與檔案時間可能使重建結果的位元組不同。測試執行只需要產品的 7z.dll，不需要安裝 NanaZip、7z 命令或 RAR。
+
 - `motion-photo-video.mp4`：以 FFmpeg 的 `color` 濾鏡產生 32 × 24 紅色、2 fps、1 秒的 H.264 MP4；用於自行組合 JPEG／HEIF Motion Photo 的影片範圍。HEIF 測試使用合成 box，不代表完整可解碼的 HEIC 照片。重建命令：`ffmpeg -f lavfi -i "color=c=red:s=32x24:r=2:d=1" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -map_metadata -1 -y motion-photo-video.mp4`。
 
 - `sample.psd`：4 × 3 像素、RGB、8-bit、未壓縮，沒有圖層。
