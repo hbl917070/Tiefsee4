@@ -1,10 +1,47 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Tiefsee;
 
 namespace Tiefsee.Tests.Image;
 
 [TestClass]
 public sealed class AnimatedImageTests {
+    // 驗證循環次數為零、未知或無影格資訊時，JSON 保留原有欄位語意。
+    [TestMethod]
+    public void FrameExportInfoPreservesOptionalFieldsAndZeroLoopCount() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string input = Path.Combine(temp, "image.webp");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.webp"), input);
+            var frames = new Dictionary<int, AnimationItemInfo> { [1] = new() { Delay = 100 } };
+            string infoPath = Path.Combine(temp, "info.json");
+
+            AnimatedImageHelper.ExtractFramesSaveInfo(temp, input, 1, 0, frames);
+            using (var json = JsonDocument.Parse(File.ReadAllText(infoPath))) {
+                Assert.AreEqual(1, json.RootElement.GetProperty("cacheVersion").GetInt32());
+                Assert.AreEqual(FileTypeHelper.FileToHash(input), json.RootElement.GetProperty("hase").GetString());
+                Assert.AreEqual(input, json.RootElement.GetProperty("path").GetString());
+                Assert.AreEqual(1, json.RootElement.GetProperty("frameCount").GetInt32());
+                Assert.AreEqual(0, json.RootElement.GetProperty("loopCount").GetInt32());
+                Assert.AreEqual(100, json.RootElement.GetProperty("frames").GetProperty("1").GetProperty("Delay").GetInt32());
+            }
+            AnimatedImageHelper.ExtractFramesSaveInfo(temp, input, 1, null, frames);
+            using (var json = JsonDocument.Parse(File.ReadAllText(infoPath))) {
+                Assert.IsFalse(json.RootElement.TryGetProperty("loopCount", out _));
+                Assert.IsTrue(json.RootElement.TryGetProperty("frames", out _));
+            }
+            AnimatedImageHelper.ExtractFramesSaveInfo(temp, input, 1, 0, new());
+            using (var json = JsonDocument.Parse(File.ReadAllText(infoPath))) {
+                Assert.IsFalse(json.RootElement.TryGetProperty("loopCount", out _));
+                Assert.IsFalse(json.RootElement.TryGetProperty("frames", out _));
+            }
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
     // 驗證由兩張不同圖片產生的 HEIC 能回報正確總幀數。
     [TestMethod]
     public void HeicMetadataReportsTwoFrames() {
@@ -129,6 +166,107 @@ public sealed class AnimatedImageTests {
             Assert.IsFalse(File.Exists(input));
         }
         finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
+    // 舊 WebP、MNG 及 APNG 快取會更新，新版快取則能直接重用。
+    [TestMethod]
+    [DoNotParallelize]
+    public void FrameCachesAreUpdatedAndThenReused() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var previousContext = Tiefsee.Program.runtimeContext;
+        var previousServices = Tiefsee.Program.services;
+        try {
+            Tiefsee.Program.runtimeContext = new AppRuntimeContext {
+                TempDirWebFile = temp, TempDirImgProcessed = temp, TempDirImgZoom = temp,
+                TempDirArchive = temp, AppDataUwpList = Path.Combine(temp, "uwp.json"),
+                AppDataA1111ModelList = Path.Combine(temp, "models.json")
+            };
+            Tiefsee.Program.services = new ServiceRegistry(Tiefsee.Program.runtimeContext);
+            string input = Path.Combine(temp, "animation.webp");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.webp"), input);
+            string output = Path.Combine(temp, "animation");
+            Directory.CreateDirectory(output);
+            byte[] existingFrame = [1, 2, 3];
+            File.WriteAllBytes(Path.Combine(output, "1.png"), existingFrame);
+            File.WriteAllBytes(Path.Combine(output, "2.png"), existingFrame);
+            string infoPath = Path.Combine(output, "info.json");
+            File.WriteAllText(infoPath, JsonSerializer.Serialize(new {
+                hase = FileTypeHelper.FileToHash(input), frameCount = 2, loopCount = 3,
+                frames = new Dictionary<int, AnimationItemInfo> { [1] = new() { Delay = 1000 }, [2] = new() { Delay = 2000 } }
+            }));
+
+            Assert.AreEqual(output, AnimatedImageHelper.ExtractFrames(input, ""));
+            var info = JsonNode.Parse(File.ReadAllText(infoPath))!;
+            Assert.AreEqual(1, info["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(100, info["frames"]!["1"]!["Delay"]!.GetValue<int>());
+            Assert.AreEqual(200, info["frames"]!["2"]!["Delay"]!.GetValue<int>());
+            CollectionAssert.AreEqual(existingFrame, File.ReadAllBytes(Path.Combine(output, "1.png")));
+            CollectionAssert.AreEqual(existingFrame, File.ReadAllBytes(Path.Combine(output, "2.png")));
+
+            info["frames"]!["1"]!["Delay"] = 777;
+            File.WriteAllText(infoPath, info.ToJsonString());
+            Assert.AreEqual(output, AnimatedImageHelper.ExtractFrames(input, ""));
+            Assert.AreEqual(777, JsonNode.Parse(File.ReadAllText(infoPath))!["frames"]!["1"]!["Delay"]!.GetValue<int>());
+
+            string otherInput = Path.Combine(temp, "other.mng");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.mng"), otherInput);
+            string otherOutput = Path.Combine(temp, "other");
+            Directory.CreateDirectory(otherOutput);
+            File.WriteAllBytes(Path.Combine(otherOutput, "1.png"), existingFrame);
+            string otherInfoPath = Path.Combine(otherOutput, "info.json");
+            string otherInfo = JsonSerializer.Serialize(new { hase = FileTypeHelper.FileToHash(otherInput), frameCount = 1 });
+            File.WriteAllText(otherInfoPath, otherInfo);
+            Assert.AreEqual(otherOutput, AnimatedImageHelper.ExtractFrames(otherInput, ""));
+            var updatedOther = JsonNode.Parse(File.ReadAllText(otherInfoPath))!;
+            Assert.AreEqual(1, updatedOther["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, updatedOther["frameCount"]!.GetValue<int>());
+            updatedOther["frameCount"] = 1;
+            File.WriteAllText(otherInfoPath, updatedOther.ToJsonString());
+            Assert.AreEqual(otherOutput, AnimatedImageHelper.ExtractFrames(otherInput, ""));
+            Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(otherInfoPath))!["frameCount"]!.GetValue<int>());
+
+            string apngInput = Path.Combine(temp, "apng.png");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.apng"), apngInput);
+            string apngOutput = Path.Combine(temp, "apng");
+            Directory.CreateDirectory(apngOutput);
+            string apngInfoPath = Path.Combine(apngOutput, "info.json");
+            File.WriteAllText(apngInfoPath, JsonSerializer.Serialize(new { hase = FileTypeHelper.FileToHash(apngInput), frameCount = 2 }));
+            Assert.AreEqual(apngOutput, AnimatedImageHelper.ExtractFrames(apngInput, ""));
+            var apngInfo = JsonNode.Parse(File.ReadAllText(apngInfoPath))!;
+            Assert.AreEqual(1, apngInfo["cacheVersion"]!.GetValue<int>());
+            Assert.IsTrue(File.Exists(Path.Combine(apngOutput, "0.png")));
+            Assert.IsTrue(File.Exists(Path.Combine(apngOutput, "1.png")));
+            apngInfo["frames"]!["1"]!["Delay"] = 777;
+            File.WriteAllText(apngInfoPath, apngInfo.ToJsonString());
+            Assert.AreEqual(apngOutput, AnimatedImageHelper.ExtractFrames(apngInput, ""));
+            Assert.AreEqual(777, JsonNode.Parse(File.ReadAllText(apngInfoPath))!["frames"]!["1"]!["Delay"]!.GetValue<int>());
+            File.Delete(Path.Combine(apngOutput, "0.png"));
+            Assert.AreEqual(apngOutput, AnimatedImageHelper.ExtractFrames(apngInput, ""));
+            Assert.IsTrue(File.Exists(Path.Combine(apngOutput, "0.png")));
+            Assert.AreEqual(100, JsonNode.Parse(File.ReadAllText(apngInfoPath))!["frames"]!["1"]!["Delay"]!.GetValue<int>());
+
+            string gifInput = Path.Combine(temp, "gif.gif");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation-loop4.gif"), gifInput);
+            string gifOutput = Path.Combine(temp, "gif");
+            Directory.CreateDirectory(gifOutput);
+            string gifInfoPath = Path.Combine(gifOutput, "info.json");
+            File.WriteAllText(gifInfoPath, JsonSerializer.Serialize(new { hase = FileTypeHelper.FileToHash(gifInput), frameCount = 2 }));
+            Assert.AreEqual(gifOutput, AnimatedImageHelper.ExtractFrames(gifInput, ""));
+            var gifInfo = JsonNode.Parse(File.ReadAllText(gifInfoPath))!;
+            Assert.AreEqual(1, gifInfo["cacheVersion"]!.GetValue<int>());
+            Assert.IsTrue(File.Exists(Path.Combine(gifOutput, "1.png")));
+            Assert.IsTrue(File.Exists(Path.Combine(gifOutput, "2.png")));
+            gifInfo["frameCount"] = 1;
+            File.WriteAllText(gifInfoPath, gifInfo.ToJsonString());
+            Assert.AreEqual(gifOutput, AnimatedImageHelper.ExtractFrames(gifInput, ""));
+            Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(gifInfoPath))!["frameCount"]!.GetValue<int>());
+        }
+        finally {
+            Tiefsee.Program.runtimeContext = previousContext;
+            Tiefsee.Program.services = previousServices;
             Directory.Delete(temp, true);
         }
     }

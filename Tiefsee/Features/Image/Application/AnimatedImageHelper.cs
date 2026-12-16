@@ -4,6 +4,7 @@ using NetVips;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Tiefsee;
 
@@ -11,6 +12,8 @@ namespace Tiefsee;
 /// 動圖
 /// </summary>
 public class AnimatedImageHelper {
+
+    private const int FrameCacheVersion = 1;
 
     #region 匯出多幀圖片
 
@@ -20,6 +23,7 @@ public class AnimatedImageHelper {
     public static string ExtractFrames(string imgPath, string outputDir) {
 
         string hase = FileTypeHelper.FileToHash(imgPath);
+        string ext = FileTypeHelper.GetFileType(imgPath);
 
         if (outputDir == null || outputDir == "") { // 未指定資料夾
             string name = Path.GetFileNameWithoutExtension(imgPath);
@@ -52,12 +56,16 @@ public class AnimatedImageHelper {
 
                     if (json.TryGetString("hase") == hase) {
 
+                        // 舊版快取的延遲可能使用錯誤單位，需重新產生資訊。
+                        if (json.TryGetInt32("cacheVersion") != FrameCacheVersion) { break; }
+
                         string[] arFile = Directory.GetFiles(outputDir, "*.*"); // 取得資料夾內所有檔案
 
                         // 產生集合，應該存在的圖片
                         var frameCount = json.TryGetInt32("frameCount") ?? 0;
                         if (frameCount == 0) { break; }
-                        var arPng = Enumerable.Range(1, frameCount)
+                        // APNG 的輸出從 0 開始，其餘格式從 1 開始。
+                        var arPng = Enumerable.Range(ext == "apng" ? 0 : 1, frameCount)
                             .Select(i => Path.Combine(outputDir, i.ToString() + ".png"))
                             .ToArray();
 
@@ -81,7 +89,6 @@ public class AnimatedImageHelper {
             Directory.CreateDirectory(outputDir);
         }
 
-        string ext = FileTypeHelper.GetFileType(imgPath);
         if (ext == "gif") {
             ExtractGif(imgPath, outputDir);
         }
@@ -270,7 +277,9 @@ public class AnimatedImageHelper {
                         if (n == 0) {
                             loopCount = (int)image.AnimationIterations;
                         }
-                        int delay = (int)image.AnimationDelay * 10; // webp 的延遲是 1/100秒
+                        // AnimationDelay 的單位由每幀的 AnimationTicksPerSecond 決定。
+                        long ticksPerSecond = image.AnimationTicksPerSecond == 0 ? 100 : image.AnimationTicksPerSecond;
+                        int delay = (int)((long)image.AnimationDelay * 1000 / ticksPerSecond);
                         itemInfo.Add(n + 1, new() { Delay = delay });
                     }
                 }
@@ -297,35 +306,15 @@ public class AnimatedImageHelper {
     /// </summary>
     public static void ExtractFramesSaveInfo(string outputDir, string path, int frameCount, int? loopCount, Dictionary<int, AnimationItemInfo> frames) {
 
-        string hase = FileTypeHelper.FileToHash(path);
-        object data;
-        if (loopCount != null && frames != null && frames.Count > 0) {
-            data = new {
-                hase = hase,
-                path = path,
-                loopCount = loopCount,
-                frameCount = frameCount,
-                frames = frames
-            };
-        }
-        else if (frames != null && frames.Count > 0) {
-            data = new {
-                hase = hase,
-                path = path,
-                // loopCount = loopCount,
-                frameCount = frameCount,
-                frames = frames
-            };
-        }
-        else {
-            data = new {
-                hase = hase,
-                path = path,
-                // loopCount = loopCount,
-                frameCount = frameCount,
-                // frames = frames
-            };
-        }
+        bool hasFrames = frames != null && frames.Count > 0;
+        var data = new FrameExportInfo {
+            CacheVersion = FrameCacheVersion,
+            Hash = FileTypeHelper.FileToHash(path),
+            Path = path,
+            FrameCount = frameCount,
+            LoopCount = hasFrames ? loopCount : null,
+            Frames = hasFrames ? frames : null
+        };
 
         string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
         string jsonPath = Path.Combine(outputDir, "info.json");
@@ -396,6 +385,26 @@ public class AnimatedImageHelper {
         return new AnimationInfo { FrameCount = frameCount, LoopCount = loopCount };
     }
 
+
+    /// <summary>
+    /// 匯出的資訊
+    /// </summary>
+    private sealed class FrameExportInfo {
+        [JsonPropertyName("cacheVersion")]
+        public int CacheVersion { get; init; }
+        [JsonPropertyName("hase")]
+        public string Hash { get; init; }
+        [JsonPropertyName("path")]
+        public string Path { get; init; }
+        [JsonPropertyName("loopCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? LoopCount { get; init; }
+        [JsonPropertyName("frameCount")]
+        public int FrameCount { get; init; }
+        [JsonPropertyName("frames")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<int, AnimationItemInfo> Frames { get; init; }
+    }
 }
 
 /// <summary>
