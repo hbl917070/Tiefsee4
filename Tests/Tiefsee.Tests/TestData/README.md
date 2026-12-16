@@ -2,6 +2,8 @@
 
 這些圖片由程式產生，可隨專案散布，不包含個人資料。
 
+- `motion-photo-video.mp4`：以 FFmpeg 的 `color` 濾鏡產生 32 × 24 紅色、2 fps、1 秒的 H.264 MP4；用於自行組合 JPEG／HEIF Motion Photo 的影片範圍。HEIF 測試使用合成 box，不代表完整可解碼的 HEIC 照片。重建命令：`ffmpeg -f lavfi -i "color=c=red:s=32x24:r=2:d=1" -c:v libx264 -pix_fmt yuv420p -movflags +faststart -map_metadata -1 -y motion-photo-video.mp4`。
+
 - `sample.psd`：4 × 3 像素、RGB、8-bit、未壓縮，沒有圖層。
 - `camera.jpg`：4 × 3 像素，EXIF Make 為 `Tiefsee Test`，Model 為 `Test Camera`。
 - `colors.png`、`colors.jpg`、`colors.webp`、`colors.psd`、`colors.bmp`、`colors.tif`、`colors.qoi`、`colors.jxl`：96 × 64 的六個不對稱色塊；列由上至下分別為 RGB `(240,30,20)`、`(20,220,40)`、`(30,50,230)`、`(230,210,30)`、`(20,200,210)`、`(210,30,180)`，各佔 32 × 32 像素。JPEG 為品質 100、4:4:4；WebP 為無損。
