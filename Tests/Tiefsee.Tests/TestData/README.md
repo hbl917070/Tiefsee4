@@ -12,7 +12,8 @@
 - `colors.heic`、`multiframe.heic`、`multiframe.mpo`：由色塊產生的 HEIC 單影像、HEIC 雙影像及 JPEG MPO 雙影像；第二張使用反相色塊。MPO 檢查第一張 JPEG，未驗證第二張的產品顯示。
 - `colors.svg`、`animation.avifs`：自製 SVG 色塊及兩幀 AVIF 序列；前端測試類型辨識，未驗證瀏覽器顯示。
 - `animation.mng`：ImageMagick 製作的 32 × 24 紅藍兩幀，延遲 100／200 毫秒。
-- `synthetic-single.dcm`、`synthetic-multiframe.dcm`：自行建立的 96 × 64 單幀及雙幀灰階 DICOM；患者名稱及識別碼均為虛構。雙幀單圖解碼的已知問題見格式覆蓋清單。
+- `synthetic-single.dcm`、`synthetic-multiframe.dcm`：早期自行建立的 96 × 64 單幀及雙幀灰階 DICOM；雙幀檔誤用單幀 SOP 類型且缺少必要欄位，不作為符合多幀 IOD 的素材。
+- `synthetic-multiframe-sc.dcm`：自製 96 × 64、8-bit、未壓縮雙幀灰階 Secondary Capture，虛構患者與識別碼；第一幀左上色塊亮度 32、第二幀為 223。以 pydicom 3.0.2 產生，並以 dicom3tools 20260927 的 `dciodvfy` 驗證未回報錯誤或警告；這不代表已覆蓋所有 DICOM 標準檢查。雙幀單圖解碼結果見格式覆蓋清單。
 - `synthetic-bayer.dng`、`synthetic-preview.dng`、`synthetic-preview-strips.dng`：自行建立的 192 × 128、12-bit Bayer RAW；後兩者含 1200 × 800 JPEG 預覽，分別使用一個與十個 strip。後者測試不完整預覽遭拒後的完整解碼；這些不代表真實相機的私有 RAW 編碼。
 - `animation.apng`、`animation-late.apng`：自行產生的 32 × 24 APNG，兩幀分別為紅與藍、延遲 100／200 毫秒，播放 3 次；後者在 `acTL` 前另有 1024 bytes 的文字，測試動畫辨識須讀取前 100 bytes 之後的資料。
 - `animation.webp`、`animation.gif`、`animation-loop4.gif`：ImageMagick 產生的紅藍兩幀，延遲 100／200 毫秒。`animation.gif` 的 NETSCAPE 擴充記錄重複 2 次，`animation-loop4.gif` 記錄重複 3 次；此處的重複次數不含首次播放。測試另以暫存複本驗證 0、1、2、3 及沒有循環擴充區塊。
@@ -51,6 +52,7 @@ python Tests/Tiefsee.Tests/TestData/generate-additional-formats.py --magick <mag
 python Tests/Tiefsee.Tests/TestData/generate-remaining-formats.py --magick <magick.exe的路徑>
 python Tests/Tiefsee.Tests/TestData/generate-heif-mpo-fixtures.py
 python Tests/Tiefsee.Tests/TestData/generate-dng-fixture.py
+python Tests/Tiefsee.Tests/TestData/generate-dicom-multiframe.py
 powershell -File Tests/Tiefsee.Tests/TestData/generate-jxr-fixture.ps1
 powershell -File Tests/Tiefsee.Tests/TestData/generate-wmf-fixture.ps1
 ```

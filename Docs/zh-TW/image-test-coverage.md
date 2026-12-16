@@ -39,7 +39,9 @@ PhotoCraft 產生的兩個 PSD 使用相同圖層，`photocraft-compatible.psd` 
 
 GIF 的 `animation.gif` 在檔案中記錄重複兩次；MetadataExtractor 的顯示文字為 `Twice`，產品直接讀取原始數值，避免依賴描述文字。測試涵蓋有限重複 1、2、3 次、無限循環與沒有循環擴充區塊；後兩者不顯示有限循環次數。這是 metadata 服務測試，未宣稱實際 UI 播放次數已驗證。
 
-自製雙幀 `synthetic-multiframe.dcm` 可由 pydicom 讀取，ImageMagick 完整讀取時可取得兩幀，但產品使用的單圖讀取路徑回報 `insufficient image data`；重現測試標記 Ignore。此結果只針對此素材，不能推論所有多幀 DICOM 都受影響。
+早期自製 `synthetic-multiframe.dcm` 錯用單幀 SOP 類型且缺少必要欄位，不能作為完整的多幀 DICOM 素材。後來新增 `synthetic-multiframe-sc.dcm`，使用多幀灰階 Secondary Capture SOP 類型，並以 dicom3tools 20260927 的 `dciodvfy` 驗證未回報錯誤或警告；pydicom 與 ImageMagick 影格集合均可讀取兩幀及已知像素。產品使用的單圖讀取路徑仍回報 `insufficient image data`；測試只接受此預期錯誤，若能正確開啟會失敗並提示改為一般回歸測試。兩個真實多幀 DICOM（17／96 幀）以目前單圖路徑均能讀取；此結果不能推論所有多幀 DICOM 都受影響，也不代表驗證工具能涵蓋標準所有規則。
+
+補充比對：經 DCMTK 3.7.0 重新寫出的自製雙幀檔仍會失敗；另外兩個 [CharruaSoft 未壓縮超音波多幀素材](https://www.charruasoft.com/dicom-samples/)（10／20 幀）及一份 16 幀未壓縮 MR 樣本可正常讀取。使用 DCMTK 將上述真實 17 幀 JPEG 壓縮檔轉為未壓縮後也可讀取。測試只在本機進行，這些額外檔案不包含在版本庫中。自製素材加入足夠的 DICOM 檔尾填充後，單圖讀取可以成功；單憑此觀察尚無法確認解碼器的確切錯誤原因。現階段未加入全影格後備，避免在實際影響範圍未明時增加大量影格的處理成本。
 
 自製 `synthetic-preview-strips.dng` 的 JPEG 預覽為 1200 × 800，分成 10 個 strip；tifffile 可讀出完整影像，但 LibRaw 傳回的 JPEG 只有首個 1200 × 80 strip。產品檢查 JPEG 標頭尺寸，尺寸不符時拒用該預覽並在 RAW 開啟流程回退完整解碼；沒有拼接各 strip。測試用的 7 個真實 RAW 預覽尺寸與 LibRaw 回報一致，另 2 個沒有符合大小條件的預覽；樣本不足以推論真實檔案的整體影響範圍。
 

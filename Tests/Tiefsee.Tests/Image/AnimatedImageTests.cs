@@ -96,23 +96,45 @@ public sealed class AnimatedImageTests {
     // 驗證自製雙幀 DICOM 可透過 metadata 服務取得總幀數。
     [TestMethod]
     public void DicomMetadataReportsTwoFrames() {
-        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "synthetic-multiframe.dcm");
+        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "synthetic-multiframe-sc.dcm");
         var result = new FileMetadataService().GetMetadata(path, 1000);
         Assert.IsTrue(result.data.Any(item => item.group == "Frames" && item.name == "Frame Count" && item.value == "2"));
     }
 
-    // 此雙幀 DICOM 目前以產品單圖路徑讀取時回報資料不足，與完整多幀讀取有差異。
+    // 驗證解碼器讀取完整集合時能取得兩幀及其不同的已知像素。
     [TestMethod]
-    [Ignore("雙幀 DICOM 以單圖路徑讀取時回報 insufficient image data")]
+    public void DicomMultiframeCollectionReadsBothFrames() {
+        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "synthetic-multiframe-sc.dcm");
+        using var images = new ImageMagick.MagickImageCollection(path);
+        Assert.AreEqual(2, images.Count);
+        using var first = NetVips.Image.NewFromBuffer(images[0].ToByteArray(ImageMagick.MagickFormat.Png));
+        using var second = NetVips.Image.NewFromBuffer(images[1].ToByteArray(ImageMagick.MagickFormat.Png));
+        Assert.AreEqual(96, first.Width);
+        Assert.AreEqual(64, first.Height);
+        Assert.AreEqual(32d, first.Getpoint(16, 16)[0]);
+        Assert.AreEqual(223d, second.Getpoint(16, 16)[0]);
+    }
+
+    // 目前預期單圖解碼回報資料不足；若可正確開啟，測試會提醒改為一般回歸測試。
+    [TestMethod]
     public void DicomMultiframeInitializationReadsFirstFrame() {
-        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "synthetic-multiframe.dcm");
+        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "synthetic-multiframe-sc.dcm");
         string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try {
-            var result = new ImageProcessingService(temp, temp).GetImgInitInfo(path, "magick", "magick");
+            ImageInitInfo result;
+            try {
+                result = new ImageProcessingService(temp, temp).GetImgInitInfo(path, "magick", "magick");
+            }
+            catch (ImageMagick.MagickCorruptImageErrorException e) when (e.Message.Contains("insufficient image data", StringComparison.OrdinalIgnoreCase)) {
+                return;
+            }
             Assert.AreEqual("1", result.code);
             Assert.AreEqual(96, result.width);
             Assert.AreEqual(64, result.height);
+            using var image = NetVips.Image.NewFromBuffer(File.ReadAllBytes(result.path));
+            Assert.IsTrue(Math.Abs(image.Getpoint(16, 16)[0] - 32) <= 8);
+            Assert.Fail("雙幀 DICOM 已能讀取第一幀；請移除預期失敗處理並改為一般回歸測試。");
         }
         finally {
             Directory.Delete(temp, true);
