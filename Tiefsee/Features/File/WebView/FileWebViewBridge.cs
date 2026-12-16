@@ -268,7 +268,7 @@ public class FileWebViewBridge {
 
     /// <summary>取得重新命名後項目的身分 JSON；無法取得時回傳空字串，不應建立復原紀錄。</summary>
     public string GetUndoIdentity(string path) {
-        try { return JsonSerializer.Serialize(FileIdentity.Read(path)); }
+        try { return JsonSerializer.Serialize(FileOperationUndoHelper.GetIdentity(path)); }
         catch { return ""; }
     }
 
@@ -276,16 +276,14 @@ public class FileWebViewBridge {
     /// <remarks>項目被佔用時回傳特殊代碼 __item_in_use__，由前端轉為本地化訊息。</remarks>
     public string UndoRename(string currentPath, string originalPath, string identity, bool directory) {
         try {
-            if (identity == "" || JsonSerializer.Serialize(FileIdentity.Read(currentPath)) != identity)
+            FileIdentity.Value parsedIdentity;
+            try {
+                parsedIdentity = JsonSerializer.Deserialize<FileIdentity.Value>(identity);
+                if (JsonSerializer.Serialize(parsedIdentity) != identity) throw new JsonException();
+            } catch (Exception e) when (e is JsonException or ArgumentNullException) {
                 throw new IOException("The item has changed or is no longer available.");
-            if (File.Exists(originalPath) || Directory.Exists(originalPath)) {
-                // Windows 的一般目錄不區分大小寫；只改大小寫時兩個路徑會指向同一項目。
-                bool sameCaseInsensitivePath = string.Equals(currentPath, originalPath, StringComparison.OrdinalIgnoreCase);
-                if (!sameCaseInsensitivePath || FileIdentity.Read(originalPath) != FileIdentity.Read(currentPath))
-                    throw new IOException("The original path already exists: " + originalPath);
             }
-            if (directory) Directory.Move(currentPath, originalPath);
-            else File.Move(currentPath, originalPath);
+            FileOperationUndoHelper.Undo(currentPath, originalPath, parsedIdentity, directory);
             return "";
         } catch (Exception e) { return RecycleOperation.IsSharingViolation(e.HResult) ? "__item_in_use__" : e.Message; }
     }
