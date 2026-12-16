@@ -20,7 +20,7 @@
 - `colors-alpha.png`、`colors-alpha.webp`：相同色塊的左、中、右欄 alpha 分別是 255、128、0；WebP 為無損。
 - `colors-orient-6.png`、`colors-orient-2.png`：相同色塊並分別含 EXIF Orientation 6（順時針 90 度）、2（水平鏡像）。
 - `layers.psd`：含底圖與局部半透明藍色圖層，以及預先合成的預覽；左上色塊的預覽為 `(135,40,125)`。ExifTool 顯示兩層。測試驗證合成預覽，不驗證圖層編輯或重新合成。
-- `gimp-alpha-layers.xcf`、`gimp-alpha-layers.psd`：由 GIMP 3.2.8 匯入 `colors-alpha.png` 並複製圖層而成；兩層半透明色塊合成後 alpha 應為 192，完全不透明及完全透明的色塊分別為 255 和 0。ExifTool 確認 PSD 含兩層；ImageMagick 分別讀取 XCF 兩層與 PSD 合成預覽，確認圖層像素及 PSD 預覽值。XCF 的合成測試暫時略過，原因見格式覆蓋清單。
+- `gimp-alpha-layers.xcf`、`gimp-alpha-layers.psd`：由 GIMP 3.2.8 匯入 `colors-alpha.png` 並複製圖層而成；兩層半透明色塊合成後 alpha 應為 192，完全不透明及完全透明的色塊分別為 255 和 0。ExifTool 確認 PSD 含兩層；ImageMagick 分別讀取 XCF 兩層與 PSD 合成預覽，確認圖層像素及 PSD 預覽值。XCF 多圖層合成不在目前支援範圍，相關測試保留並略過，詳見格式覆蓋清單。
 - `photocraft-compatible.psd`、`photocraft-no-merged.psd`：PhotoCraft CLI 0.24.6 從 `gimp-alpha-layers.psd` 分別以預設及 `--no-maximize-compatibility` 產生，兩者都有兩個圖層；PSD Version Info 的 `HasRealMergedData` 分別為 true、false。前者用於相容 PSD 測試；後者只供觀察，不要求 Tiefsee 正確顯示，也不視為 Photoshop 實際產出的樣本。
 - `metadata-exif.jpg`：虛構相機名稱、2024-02-03 04:05:06、方向 6、f/2.8、1/125 秒，以及虛構座標北緯 12.5°、東經 45.25°、WGS-84。
 - `metadata-xmp.png`：以上虛構時間、曝光與座標寫入 XMP，相機名稱為 `XMP Make`／`XMP Camera`，用於測試沒有 EXIF 時的補值。

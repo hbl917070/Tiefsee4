@@ -264,9 +264,9 @@ public sealed class ImageProcessingTests {
     public void CompatibleLayeredPsdPreservesCompositeAlphaAndReleasesSource(string fileName) =>
         AssertLayeredComposite(fileName);
 
-    // XCF 目前顯示單一圖層而非合成結果；修正後移除 Ignore 啟用回歸測試。
+    // 目前不保證 XCF 多圖層合成；保留素材與測試供未來評估支援時使用。
     [TestMethod]
-    [Ignore("XCF 目前只解碼首個圖層，未合成所有圖層")]
+    [Ignore("XCF 多圖層合成不在目前支援範圍")]
     public void GimpLayeredXcfPreservesCompositeAlphaAndReleasesSource() =>
         AssertLayeredComposite("gimp-alpha-layers.xcf");
 

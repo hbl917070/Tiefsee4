@@ -14,7 +14,7 @@
 | tiff | tif | 以 TIFF 複本測試副檔名、檔頭辨識、初始化、代表色塊及刪檔；UI 路徑待驗證 |
 | avif | avif，base64 備援 | 已測自製靜態色塊、尺寸及刪檔；瀏覽器後備及動畫待驗證 |
 | qoi、jxl | magick | 已驗證多色、尺寸與刪檔；`colors.qoi`、`colors.jxl` |
-| xcf | magick | 已取得 GIMP 雙透明圖層素材；本機重現只顯示單層，合成測試暫時略過 |
+| xcf | magick | 可讀取部分 XCF；多圖層合成不在目前支援範圍，相關測試保留但略過 |
 | psb、pcx、miff、ppm、tga、xpm、jp2、jpf | magick | 已測自製靜態色塊、尺寸及刪檔；`.jpf` 素材實際是 JP2 容器，未涵蓋 JPEG 2000 Part 2 專屬特性 |
 | pgm、pbm | magick | 已測自製灰階／黑白區塊、尺寸及刪檔 |
 | heic、heif | magick | 自製 HEIC 已測色塊與刪檔，雙影像 HEIC 已測第一張及 metadata 幀數；HEIF 使用同一 HEIC 容器的副檔名複本，未涵蓋其他編碼 |
@@ -33,7 +33,7 @@
 | gif、apng、動態 webp | web | 已測 GIF metadata 與有限循環次數、APNG 類型與幀匯出，以及 WebP 類型與幀匯出；未測 WebView 播放 |
 | svg、ico、avifs | web | SVG 與雙幀 AVIFS 已測前端類型辨識，ICO 已測 metadata；未測 WebView 實際顯示或播放 |
 
-`layers.psd` 已用 ExifTool 確認有兩層；目前測試只檢查檔案內的合成預覽，未測圖層編輯。GIMP 產生的 `gimp-alpha-layers.psd` 和 `.xcf` 含兩層相同的半透明色塊，預期合成 alpha 為 192；本機實測 PSD 的產品處理結果是 192，XCF 是單層的 128。XCF 測試標記 Ignore，避免將目前結果寫成正確行為；它尚未驗證 HTTP 或 UI，也未調整產品實作。
+`layers.psd` 已用 ExifTool 確認有兩層；目前測試只檢查檔案內的合成預覽，未測圖層編輯。GIMP 產生的 `gimp-alpha-layers.psd` 和 `.xcf` 含兩層相同的半透明色塊，預期合成 alpha 為 192；本機實測 PSD 的產品處理結果是 192，XCF 是單層的 128。XCF 多圖層合成目前不保證支援，也沒有近期處理計畫；測試保留並標記 Ignore，供未來評估支援時使用。此結果尚未驗證 HTTP 或 UI。
 
 PhotoCraft 產生的兩個 PSD 使用相同圖層，`photocraft-compatible.psd` 含完整合成影像；`photocraft-no-merged.psd` 的 Version Info 標記沒有完整合成影像。後者只保留供觀察，無正確合成畫面的回歸要求；不代表已測試 Photoshop 儲存的非相容 PSD。完整合成影像與檔案內較小的縮圖是不同資料。
 
