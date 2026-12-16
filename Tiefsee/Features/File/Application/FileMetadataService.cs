@@ -1,5 +1,6 @@
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Formats.Gif;
 using MetadataExtractor.Formats.Xmp;
 using MetadataExtractor.IO;
 using ImageMagick;
@@ -332,16 +333,12 @@ public class FileMetadataService {
             }
 
             // 循環次數
-            string loopString = metadata.data
-                .Where(x => x.group == "GIF Animation")
-                .Where(x => x.name == "Iteration Count")
-                .Select(x => x.value)
-                .FirstOrDefault() ?? "";
-            if (loopString.Contains(" times")) {
+            var gifAnimation = directories.OfType<GifAnimationDirectory>().FirstOrDefault();
+            if (gifAnimation != null && gifAnimation.TryGetInt32(GifAnimationDirectory.TagIterationCount, out int iterations) && iterations > 0) {
                 metadata.data.Add(new FileMetadataItem {
                     group = "Frames",
                     name = "Loop Count",
-                    value = loopString.Replace(" times", "")
+                    value = iterations.ToString(CultureInfo.InvariantCulture)
                 });
             }
         }

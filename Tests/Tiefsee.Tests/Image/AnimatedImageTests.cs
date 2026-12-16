@@ -19,7 +19,7 @@ public sealed class AnimatedImageTests {
 
             AnimatedImageHelper.ExtractFramesSaveInfo(temp, input, 1, 0, frames);
             using (var json = JsonDocument.Parse(File.ReadAllText(infoPath))) {
-                Assert.AreEqual(1, json.RootElement.GetProperty("cacheVersion").GetInt32());
+                Assert.AreEqual(2, json.RootElement.GetProperty("cacheVersion").GetInt32());
                 Assert.AreEqual(FileTypeHelper.FileToHash(input), json.RootElement.GetProperty("hase").GetString());
                 Assert.AreEqual(input, json.RootElement.GetProperty("path").GetString());
                 Assert.AreEqual(1, json.RootElement.GetProperty("frameCount").GetInt32());
@@ -130,13 +130,51 @@ public sealed class AnimatedImageTests {
             string.Join(", ", metadata.data.Where(item => item.group is "Frames" or "GIF Animation").Select(item => $"{item.group}/{item.name}={item.value}")));
     }
 
-    // 檔案記錄重複兩次時，metadata 描述為 Twice，目前產品未將它轉為循環次數。
+    // 檔案記錄重複兩次時，即使描述為 Twice 也能讀取原始數值。
     [TestMethod]
-    [Ignore("GIF Iteration Count 為 Twice 時尚未轉成 Loop Count")]
     public void GifMetadataReportsTwoIterations() {
         string path = Path.Combine(AppContext.BaseDirectory, "TestData", "animation.gif");
         var metadata = new FileMetadataService().GetMetadata(path, 1000);
         Assert.IsTrue(metadata.data.Any(item => item.group == "Frames" && item.name == "Loop Count" && item.value == "2"));
+    }
+
+    // 從同一組 GIF 影格建立不同循環設定；無限循環與沒有擴充區塊都不顯示有限次數。
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(-1)]
+    public void GifMetadataReadsRawIterationCount(int iterations) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.gif"));
+            byte[] extension = [0x21, 0xff, 0x0b, .. System.Text.Encoding.ASCII.GetBytes("NETSCAPE2.0"), 0x03, 0x01];
+            int offset = bytes.AsSpan().IndexOf(extension);
+            Assert.IsTrue(offset >= 0);
+            int valueOffset = offset + extension.Length;
+            if (iterations >= 0) {
+                bytes[valueOffset] = (byte)iterations;
+                bytes[valueOffset + 1] = (byte)(iterations >> 8);
+            }
+            else {
+                // 移除整個 NETSCAPE 擴充區塊，產生只播放一次的素材。
+                bytes = [.. bytes.AsSpan(0, offset), .. bytes.AsSpan(valueOffset + 3)];
+            }
+            string input = Path.Combine(temp, "animation.gif");
+            File.WriteAllBytes(input, bytes);
+            var result = new FileMetadataService().GetMetadata(input, 1000);
+            Assert.AreEqual("1", result.code);
+            Assert.IsTrue(result.data.Any(item => item.group == "Frames" && item.name == "Frame Count" && item.value == "2"));
+            var count = result.data.SingleOrDefault(item => item.group == "Frames" && item.name == "Loop Count");
+            if (iterations > 0) Assert.AreEqual(iterations.ToString(), count?.value);
+            else Assert.IsNull(count);
+            File.Delete(input);
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
     }
 
     // 驗證動畫 WebP 的類型辨識、幀匯出和兩幀不同的顏色。
@@ -200,7 +238,7 @@ public sealed class AnimatedImageTests {
 
             Assert.AreEqual(output, AnimatedImageHelper.ExtractFrames(input, ""));
             var info = JsonNode.Parse(File.ReadAllText(infoPath))!;
-            Assert.AreEqual(1, info["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, info["cacheVersion"]!.GetValue<int>());
             Assert.AreEqual(100, info["frames"]!["1"]!["Delay"]!.GetValue<int>());
             Assert.AreEqual(200, info["frames"]!["2"]!["Delay"]!.GetValue<int>());
             CollectionAssert.AreEqual(existingFrame, File.ReadAllBytes(Path.Combine(output, "1.png")));
@@ -221,7 +259,7 @@ public sealed class AnimatedImageTests {
             File.WriteAllText(otherInfoPath, otherInfo);
             Assert.AreEqual(otherOutput, AnimatedImageHelper.ExtractFrames(otherInput, ""));
             var updatedOther = JsonNode.Parse(File.ReadAllText(otherInfoPath))!;
-            Assert.AreEqual(1, updatedOther["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, updatedOther["cacheVersion"]!.GetValue<int>());
             Assert.AreEqual(2, updatedOther["frameCount"]!.GetValue<int>());
             updatedOther["frameCount"] = 1;
             File.WriteAllText(otherInfoPath, updatedOther.ToJsonString());
@@ -236,7 +274,7 @@ public sealed class AnimatedImageTests {
             File.WriteAllText(apngInfoPath, JsonSerializer.Serialize(new { hase = FileTypeHelper.FileToHash(apngInput), frameCount = 2 }));
             Assert.AreEqual(apngOutput, AnimatedImageHelper.ExtractFrames(apngInput, ""));
             var apngInfo = JsonNode.Parse(File.ReadAllText(apngInfoPath))!;
-            Assert.AreEqual(1, apngInfo["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, apngInfo["cacheVersion"]!.GetValue<int>());
             Assert.IsTrue(File.Exists(Path.Combine(apngOutput, "0.png")));
             Assert.IsTrue(File.Exists(Path.Combine(apngOutput, "1.png")));
             apngInfo["frames"]!["1"]!["Delay"] = 777;
@@ -249,14 +287,15 @@ public sealed class AnimatedImageTests {
             Assert.AreEqual(100, JsonNode.Parse(File.ReadAllText(apngInfoPath))!["frames"]!["1"]!["Delay"]!.GetValue<int>());
 
             string gifInput = Path.Combine(temp, "gif.gif");
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation-loop4.gif"), gifInput);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.gif"), gifInput);
             string gifOutput = Path.Combine(temp, "gif");
             Directory.CreateDirectory(gifOutput);
             string gifInfoPath = Path.Combine(gifOutput, "info.json");
-            File.WriteAllText(gifInfoPath, JsonSerializer.Serialize(new { hase = FileTypeHelper.FileToHash(gifInput), frameCount = 2 }));
+            File.WriteAllText(gifInfoPath, JsonSerializer.Serialize(new { cacheVersion = 1, hase = FileTypeHelper.FileToHash(gifInput), frameCount = 2 }));
             Assert.AreEqual(gifOutput, AnimatedImageHelper.ExtractFrames(gifInput, ""));
             var gifInfo = JsonNode.Parse(File.ReadAllText(gifInfoPath))!;
-            Assert.AreEqual(1, gifInfo["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, gifInfo["cacheVersion"]!.GetValue<int>());
+            Assert.AreEqual(2, gifInfo["loopCount"]!.GetValue<int>());
             Assert.IsTrue(File.Exists(Path.Combine(gifOutput, "1.png")));
             Assert.IsTrue(File.Exists(Path.Combine(gifOutput, "2.png")));
             gifInfo["frameCount"] = 1;

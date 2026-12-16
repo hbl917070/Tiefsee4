@@ -13,7 +13,7 @@ namespace Tiefsee;
 /// </summary>
 public class AnimatedImageHelper {
 
-    private const int FrameCacheVersion = 1;
+    private const int FrameCacheVersion = 2;
 
     #region 匯出多幀圖片
 

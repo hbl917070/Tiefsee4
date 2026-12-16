@@ -30,14 +30,14 @@
 | crw、raf、cr2、mrw、nef、x3f、pef、orf、rw2、arw、erf、sr2、srw | raw 縮圖或完整解碼 | 待補可散布的相機素材；自製 DNG 不代表這些相機格式已涵蓋 |
 | afphoto、afdesign、af | extractPng | 待補可散布的實際檔案 |
 | clip | clip 預覽 | 待補可散布的實際檔案 |
-| gif、apng、動態 webp | web | 已測 GIF 基本 metadata、APNG 類型與幀匯出，以及 WebP 類型與幀匯出；未測 WebView 播放，GIF 次數為 Twice 的案例已略過待修 |
+| gif、apng、動態 webp | web | 已測 GIF metadata 與有限循環次數、APNG 類型與幀匯出，以及 WebP 類型與幀匯出；未測 WebView 播放 |
 | svg、ico、avifs | web | SVG 與雙幀 AVIFS 已測前端類型辨識，ICO 已測 metadata；未測 WebView 實際顯示或播放 |
 
 `layers.psd` 已用 ExifTool 確認有兩層；目前測試只檢查檔案內的合成預覽，未測圖層編輯。GIMP 產生的 `gimp-alpha-layers.psd` 和 `.xcf` 含兩層相同的半透明色塊，預期合成 alpha 為 192；本機實測 PSD 的產品處理結果是 192，XCF 是單層的 128。XCF 測試標記 Ignore，避免將目前結果寫成正確行為；它尚未驗證 HTTP 或 UI，也未調整產品實作。
 
 PhotoCraft 產生的兩個 PSD 使用相同圖層，`photocraft-compatible.psd` 含完整合成影像；`photocraft-no-merged.psd` 的 Version Info 標記沒有完整合成影像。後者只保留供觀察，無正確合成畫面的回歸要求；不代表已測試 Photoshop 儲存的非相容 PSD。完整合成影像與檔案內較小的縮圖是不同資料。
 
-GIF 的 `animation.gif` 在檔案中記錄重複兩次；目前 MetadataExtractor 將值顯示為 `Twice`，但產品只處理含 ` times` 的文字，因此未加入 `Frames/Loop Count`。本機測試重現此差異，對應測試暫時標記 Ignore；`animation-loop4.gif` 的重複三次案例則通過。這是 metadata 服務測試，未宣稱實際 UI 播放次數已驗證。
+GIF 的 `animation.gif` 在檔案中記錄重複兩次；MetadataExtractor 的顯示文字為 `Twice`，產品直接讀取原始數值，避免依賴描述文字。測試涵蓋有限重複 1、2、3 次、無限循環與沒有循環擴充區塊；後兩者不顯示有限循環次數。這是 metadata 服務測試，未宣稱實際 UI 播放次數已驗證。
 
 自製雙幀 `synthetic-multiframe.dcm` 可由 pydicom 讀取，ImageMagick 完整讀取時可取得兩幀，但產品使用的單圖讀取路徑回報 `insufficient image data`；重現測試標記 Ignore。此結果只針對此素材，不能推論所有多幀 DICOM 都受影響。
 

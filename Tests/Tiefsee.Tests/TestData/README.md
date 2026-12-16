@@ -15,7 +15,7 @@
 - `synthetic-single.dcm`、`synthetic-multiframe.dcm`：自行建立的 96 × 64 單幀及雙幀灰階 DICOM；患者名稱及識別碼均為虛構。雙幀單圖解碼的已知問題見格式覆蓋清單。
 - `synthetic-bayer.dng`、`synthetic-preview.dng`、`synthetic-preview-strips.dng`：自行建立的 192 × 128、12-bit Bayer RAW；後兩者含 1200 × 800 JPEG 預覽，分別使用一個與十個 strip。多 strip 預覽的已知問題見格式覆蓋清單；這些不代表真實相機的私有 RAW 編碼。
 - `animation.apng`、`animation-late.apng`：自行產生的 32 × 24 APNG，兩幀分別為紅與藍、延遲 100／200 毫秒，播放 3 次；後者在 `acTL` 前另有 1024 bytes 的文字，測試動畫辨識須讀取前 100 bytes 之後的資料。
-- `animation.webp`、`animation.gif`、`animation-loop4.gif`：ImageMagick 產生的紅藍兩幀，延遲 100／200 毫秒。`animation.gif` 的 NETSCAPE 擴充記錄重複 2 次，`animation-loop4.gif` 記錄重複 3 次；此處的重複次數不含首次播放。GIF 的兩次重複解析問題見格式覆蓋清單。
+- `animation.webp`、`animation.gif`、`animation-loop4.gif`：ImageMagick 產生的紅藍兩幀，延遲 100／200 毫秒。`animation.gif` 的 NETSCAPE 擴充記錄重複 2 次，`animation-loop4.gif` 記錄重複 3 次；此處的重複次數不含首次播放。測試另以暫存複本驗證 0、1、2、3 及沒有循環擴充區塊。
 - `colors-alpha.png`、`colors-alpha.webp`：相同色塊的左、中、右欄 alpha 分別是 255、128、0；WebP 為無損。
 - `colors-orient-6.png`、`colors-orient-2.png`：相同色塊並分別含 EXIF Orientation 6（順時針 90 度）、2（水平鏡像）。
 - `layers.psd`：含底圖與局部半透明藍色圖層，以及預先合成的預覽；左上色塊的預覽為 `(135,40,125)`。ExifTool 顯示兩層。測試驗證合成預覽，不驗證圖層編輯或重新合成。
