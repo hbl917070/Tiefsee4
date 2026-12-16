@@ -23,7 +23,7 @@ npm run test:watch  # 持續監看並重跑
 dotnet run --project Tests/Tiefsee.Tests/Tiefsee.Tests.csproj -p:BuildNativeHost=false
 ```
 
-測試涵蓋檔案監看事件合併、PSD 解碼及 JPEG EXIF 讀取，圖片測試會使用獨立暫存副本並檢查檔案是否釋放。這些測試不需啟動 Tiefsee；HTTP 路由、完整 UI 及不同 Windows 檔案系統行為仍需另外驗證。建置後若程式碼沒有變動，可加上 `--no-build` 只執行測試。
+測試涵蓋檔案監看事件合併、圖片處理及 metadata 等功能，圖片測試會使用獨立暫存副本並檢查檔案是否釋放。影片 Range 測試使用暫時的 localhost HTTP listener 呼叫正式 handler，驗證 HTTP 狀態、標頭及內容；不涵蓋正式 WebServer 的路由與授權。這些測試不需啟動 Tiefsee；完整 UI 及不同 Windows 檔案系統行為仍需另外驗證。建置後若程式碼沒有變動，可加上 `--no-build` 只執行測試。
 
 後續測試範圍與目錄規劃見 [C# 測試規劃](csharp-testing-plan.md)。
 
