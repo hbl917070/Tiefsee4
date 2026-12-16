@@ -16,7 +16,14 @@ public sealed class FavoritesStoreService {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private static string GetFilePath() => Path.Combine(Program.runtimeContext.AppData, "Favorites.json");
+    private readonly string _filePath;
+
+    public FavoritesStoreService() { }
+
+    // 測試可指定隔離路徑，不需變更程序共用的 runtimeContext。
+    internal FavoritesStoreService(string filePath) => _filePath = filePath;
+
+    private string GetFilePath() => _filePath ?? Path.Combine(Program.runtimeContext.AppData, "Favorites.json");
 
     public async Task<string> ReadJson() {
         await FileGate.WaitAsync();
