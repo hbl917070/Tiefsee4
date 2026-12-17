@@ -4,10 +4,405 @@ namespace Tiefsee.Tests.Image;
 
 [TestClass]
 public sealed class ImageProcessingTests {
+    // 容器中的 PNG 必須包含完整 IEND，並且不能重用舊版截斷的預覽。
+    [TestMethod]
+    public void ExtractPngInitializationIncludesEndChunkAndReplacesOldCache() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.png"));
+            string input = Path.Combine(temp, "sample.afphoto");
+            File.WriteAllBytes(input, "container"u8.ToArray().Concat(png).Concat("trailer"u8.ToArray()).ToArray());
+            var service = new ImageProcessingService(temp, temp);
+            using (var extracted = service.ExtractPngToStream(input)) {
+                using var copy = new MemoryStream();
+                extracted.Position = 0;
+                extracted.CopyTo(copy);
+                CollectionAssert.AreEqual(png, copy.ToArray());
+            }
+            string oldCache = Path.Combine(temp, FileTypeHelper.FileToHash(input) + "_extractPng_jpg100_v1.jpg");
+            File.WriteAllBytes(oldCache, png[..^8]);
+            var result = service.GetImgInitInfo(input, "extractPng", "extractPng");
+            Assert.AreEqual("1", result.code);
+            Assert.AreEqual(96, result.width);
+            Assert.AreEqual(64, result.height);
+            Assert.AreNotEqual(oldCache, result.path);
+            CollectionAssert.AreEqual(png, File.ReadAllBytes(result.path));
+        } finally { Directory.Delete(temp, true); }
+    }
+
     private static readonly (int X, int Y, int R, int G, int B)[] ColorSamples = [
         (16, 16, 240, 30, 20), (48, 16, 20, 220, 40), (80, 16, 30, 50, 230),
         (16, 48, 230, 210, 30), (48, 48, 20, 200, 210), (80, 48, 210, 30, 180)
     ];
+
+    // 常見圖片與動畫的檔頭尺寸，包含 EXIF 方向及快取命中。
+    [TestMethod]
+    [DataRow("colors.jpg", 96, 64, 96, 64)]
+    [DataRow("metadata-exif.jpg", 96, 64, 64, 96)]
+    [DataRow("colors.png", 96, 64, 96, 64)]
+    [DataRow("colors-orient-6.png", 96, 64, 64, 96)]
+    [DataRow("colors.bmp", 96, 64, 96, 64)]
+    [DataRow("colors.tif", 96, 64, 96, 64)]
+    [DataRow("colors.ico", 96, 64, 96, 64)]
+    [DataRow("animation.gif", 32, 24, 32, 24)]
+    [DataRow("colors.webp", 96, 64, 96, 64)]
+    [DataRow("colors-lossy.webp", 96, 64, 96, 64)]
+    [DataRow("animation.webp", 32, 24, 32, 24)]
+    public void GetImgSizeReadsHeadersAndOrientation(string fixture, int width, int height, int orientedWidth, int orientedHeight) {
+        string path = Path.Combine(AppContext.BaseDirectory, "TestData", fixture);
+        var service = new ImageProcessingService(Path.GetTempPath(), Path.GetTempPath());
+        CollectionAssert.AreEqual(new[] { width, height }, service.GetImgSize(path, false));
+        CollectionAssert.AreEqual(new[] { orientedWidth, orientedHeight }, service.GetImgSize(path, true));
+        CollectionAssert.AreEqual(new[] { width, height }, service.GetImgSize(path, false));
+    }
+
+    // 檔案被取代後即使路徑不變，也不能沿用舊尺寸。
+    [TestMethod]
+    public void GetImgSizeInvalidatesCacheWhenFileChanges() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string path = Path.Combine(temp, "image.png");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.png"), path);
+            var service = new ImageProcessingService(temp, temp);
+            CollectionAssert.AreEqual(new[] { 96, 64 }, service.GetImgSize(path, false));
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "colors-orient-6.png"), path, true);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+            CollectionAssert.AreEqual(new[] { 64, 96 }, service.GetImgSize(path, true));
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // GIF 邏輯畫布與第一影格不相同時，沿用原本 WPF 的第一影格尺寸。
+    [TestMethod]
+    public void GetImgSizeUsesGifFirstFrameDimensions() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] gif = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.gif"));
+            gif[6] = 100; gif[7] = 0; gif[8] = 80; gif[9] = 0;
+            string path = Path.Combine(temp, "image.gif");
+            File.WriteAllBytes(path, gif);
+            var service = new ImageProcessingService(temp, temp);
+            CollectionAssert.AreEqual(new[] { 32, 24 }, service.GetImgSize(path, false));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // WebP 的 EXIF 位於影像資料後方時，跳過影像資料後仍需讀到方向。
+    [TestMethod]
+    public void GetImgSizeReadsWebpExifAfterImageData() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors-orient-6.png"));
+            int pos = 8;
+            byte[]? exif = null;
+            while (pos + 12 <= png.Length) {
+                int length = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(pos, 4));
+                if (png.AsSpan(pos + 4, 4).SequenceEqual("eXIf"u8)) { exif = png.AsSpan(pos + 8, length).ToArray(); break; }
+                pos += 12 + length;
+            }
+            Assert.IsNotNull(exif);
+            byte[] webp = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.webp"));
+            webp[20] |= 0x08;
+            using var output = new MemoryStream();
+            output.Write(webp);
+            output.Write("EXIF"u8);
+            Span<byte> lengthBytes = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(lengthBytes, (uint)exif.Length);
+            output.Write(lengthBytes);
+            output.Write(exif);
+            if ((exif.Length & 1) != 0) output.WriteByte(0);
+            byte[] bytes = output.ToArray();
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4, 4), (uint)bytes.Length - 8);
+            string path = Path.Combine(temp, "oriented.webp");
+            File.WriteAllBytes(path, bytes);
+            var service = new ImageProcessingService(temp, temp);
+            CollectionAssert.AreEqual(new[] { 24, 32 }, service.GetImgSize(path, true));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // 尺寸查詢快取的方向也必須供後續影像正規化使用。
+    [TestMethod]
+    public void JpegInitializationUsesSameOrientationAsSize() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string path = Path.Combine(temp, "image.jpg");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", "metadata-exif.jpg"), path);
+            var service = new ImageProcessingService(temp, temp);
+            CollectionAssert.AreEqual(new[] { 64, 96 }, service.GetImgSize(path, true));
+            var result = service.GetImgInitInfo(path, "vips", "vips");
+            Assert.AreEqual(64, result.width);
+            Assert.AreEqual(96, result.height);
+            using var image = NetVips.Image.NewFromBuffer(File.ReadAllBytes(result.path));
+            Assert.AreEqual(64, image.Width);
+            Assert.AreEqual(96, image.Height);
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // 不支援的格式及截斷檔頭不應被誤判成有尺寸的圖片。
+    [TestMethod]
+    public void GetImgSizeRejectsUnsupportedAndTruncatedHeaders() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string path = Path.Combine(temp, "image");
+            var service = new ImageProcessingService(temp, temp);
+            File.WriteAllBytes(path, "not an image"u8.ToArray());
+            Assert.ThrowsExactly<NotSupportedException>(() => service.GetImgSize(path, false));
+            byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.png"));
+            File.WriteAllBytes(path, png[..24]);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, false));
+            byte[] jpeg = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.jpg"));
+            File.WriteAllBytes(path, jpeg[..10]);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, false));
+            Assert.ThrowsExactly<FileNotFoundException>(() => service.GetImgSize(Path.Combine(temp, "missing"), false));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // IHDR 完整並不代表影像資料完整；截斷資料或遺失結尾均不得回傳尺寸。
+    [TestMethod]
+    [DataRow("header")]
+    [DataRow("idat")]
+    [DataRow("iend")]
+    [DataRow("chunk-length")]
+    public void GetImgSizeRejectsPngWithIncompleteImageChunks(string kind) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.png"));
+            int idat = 8;
+            while (!png.AsSpan(idat + 4, 4).SequenceEqual("IDAT"u8))
+                idat += 12 + (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(idat, 4));
+            int idatLength = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(idat, 4));
+            byte[] bad = kind switch {
+                "header" => png[..33],
+                "idat" => png[..(idat + 8 + idatLength - 1)],
+                "iend" => png[..^12],
+                _ => (byte[])png.Clone()
+            };
+            if (kind == "chunk-length") bad.AsSpan(idat, 4).Fill(0xff);
+            string path = Path.Combine(temp, "broken.png");
+            File.WriteAllBytes(path, bad);
+            var service = new ImageProcessingService(temp, temp);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, false));
+            File.WriteAllBytes(path, png);
+            CollectionAssert.AreEqual(new[] { 96, 64 }, service.GetImgSize(path, false));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // 多個 IDAT 在共享寫入開啟時仍能跳讀，且檔案中途截斷必須報錯。
+    [TestMethod]
+    public void GetImgSizeHandlesManyPngDataChunksAndSharedFile() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] source = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors-orient-6.png"));
+            byte[] split = SplitPngDataChunks(source);
+            using (var image = NetVips.Image.NewFromBuffer(split)) {
+                Assert.AreEqual(96, image.Width);
+                Assert.AreEqual(64, image.Height);
+            }
+            string path = Path.Combine(temp, "split.png");
+            File.WriteAllBytes(path, split);
+            var service = new ImageProcessingService(temp, temp);
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete)) {
+                CollectionAssert.AreEqual(new[] { 64, 96 }, service.GetImgSize(path, true));
+            }
+            File.WriteAllBytes(path, split[..^15]);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, false));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // 大區塊後改以固定偏移讀取標頭，仍需辨識後續 EXIF 與截斷。
+    [TestMethod]
+    public void GetImgSizeHandlesPngWithLargeChunkBeforeExif() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "colors-orient-6.png"));
+            // 超過掃描緩衝上限，確保下一個區塊一定要重新讀取。
+            byte[] text = new byte[70000];
+            text[0] = (byte)'k'; text[1] = 0; Array.Fill(text, (byte)'a', 2, text.Length - 2);
+            using var output = new MemoryStream();
+            output.Write(png.AsSpan(0, 33));
+            Span<byte> header = stackalloc byte[8];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header, (uint)text.Length);
+            "tEXt"u8.CopyTo(header[4..]);
+            output.Write(header); output.Write(text);
+            uint crc = 0xffffffff;
+            foreach (byte b in header[4..]) crc = UpdatePngCrc(crc, b);
+            foreach (byte b in text) crc = UpdatePngCrc(crc, b);
+            Span<byte> checksum = stackalloc byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(checksum, ~crc);
+            output.Write(checksum); output.Write(png.AsSpan(33));
+            byte[] bytes = output.ToArray();
+            string path = Path.Combine(temp, "large-chunk.png");
+            File.WriteAllBytes(path, bytes);
+            var service = new ImageProcessingService(temp, temp);
+            CollectionAssert.AreEqual(new[] { 64, 96 }, service.GetImgSize(path, true));
+            File.WriteAllBytes(path, bytes[..^12]);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, true));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    private static byte[] SplitPngDataChunks(byte[] png) {
+        using var output = new MemoryStream();
+        output.Write(png.AsSpan(0, 8));
+        int offset = 8;
+        Span<byte> header = stackalloc byte[8];
+        Span<byte> checksum = stackalloc byte[4];
+        while (offset < png.Length) {
+            int length = checked((int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(offset, 4)));
+            if (!png.AsSpan(offset + 4, 4).SequenceEqual("IDAT"u8)) {
+                output.Write(png.AsSpan(offset, length + 12));
+            } else {
+                var payload = png.AsSpan(offset + 8, length);
+                for (int i = 0; i < payload.Length; i += 3) {
+                    var part = payload.Slice(i, Math.Min(3, payload.Length - i));
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header, (uint)part.Length);
+                    "IDAT"u8.CopyTo(header[4..]);
+                    output.Write(header); output.Write(part);
+                    uint crc = 0xffffffff;
+                    foreach (byte b in header[4..]) crc = UpdatePngCrc(crc, b);
+                    foreach (byte b in part) crc = UpdatePngCrc(crc, b);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(checksum, ~crc);
+                    output.Write(checksum);
+                }
+            }
+            offset += length + 12;
+        }
+        return output.ToArray();
+    }
+
+    private static uint UpdatePngCrc(uint crc, byte value) {
+        crc ^= value;
+        for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ ((crc & 1) != 0 ? 0xedb88320u : 0);
+        return crc;
+    }
+
+    // 區段長度錯誤與非法尺寸不得進入快取，修復後可正常讀取。
+    [TestMethod]
+    [DataRow("colors.jpg")]
+    [DataRow("colors.png")]
+    public void GetImgSizeRejectsInvalidFieldsAndAllowsRetry(string fixture) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string path = Path.Combine(temp, "image");
+            byte[] original = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", fixture));
+            byte[] invalid = (byte[])original.Clone();
+            if (fixture.EndsWith("jpg")) { invalid[4] = 0xff; invalid[5] = 0xff; }
+            else invalid.AsSpan(16, 4).Clear();
+            File.WriteAllBytes(path, invalid);
+            var service = new ImageProcessingService(temp, temp);
+            Assert.ThrowsExactly<InvalidDataException>(() => service.GetImgSize(path, false));
+            File.WriteAllBytes(path, original);
+            CollectionAssert.AreEqual(new[] { 96, 64 }, service.GetImgSize(path, false));
+            int[] size = service.GetImgSize(path, false);
+            size[0] = 1;
+            CollectionAssert.AreEqual(new[] { 96, 64 }, service.GetImgSize(path, false));
+        } finally { Directory.Delete(temp, true); }
+    }
+
+    // WebP 檔頭支援有損、無損、透明與動畫圖片，讀取後釋放來源檔案。
+    [TestMethod]
+    [DataRow("colors.webp", 96, 64)]
+    [DataRow("colors-lossy.webp", 96, 64)]
+    [DataRow("colors-alpha.webp", 96, 64)]
+    [DataRow("animation.webp", 32, 24)]
+    public void WebpHeaderReadsSizeAndReleasesFile(string fixture, int width, int height) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string input = Path.Combine(temp, "image.webp");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "TestData", fixture), input);
+            CollectionAssert.AreEqual(new[] { width, height }, ImageHeaderReader.GetWebpHeaderSize(input));
+            using (new FileStream(input, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            File.Delete(input);
+            Assert.IsFalse(File.Exists(input));
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
+    // 備援不嘗試載入其他格式；損壞的 WebP 也不回傳虛假的尺寸。
+    [TestMethod]
+    public void WebpHeaderRejectsOtherFormatsAndInvalidWebp() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            string input = Path.Combine(temp, "invalid.webp");
+            File.WriteAllBytes(input, System.Text.Encoding.ASCII.GetBytes("RIFFxxxxWEBPVP8 "));
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(input));
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(Path.Combine(AppContext.BaseDirectory, "TestData", "colors.svg")));
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
+    // 截斷與錯誤 RIFF／chunk 長度不得當作完整檔頭，避免回傳不可信的尺寸。
+    [TestMethod]
+    [DataRow("colors-lossy.webp")]
+    [DataRow("colors.webp")]
+    [DataRow("animation.webp")]
+    public void WebpHeaderRejectsTruncatedContainer(string fixture) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] source = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", fixture));
+            string input = Path.Combine(temp, "truncated.webp");
+            File.WriteAllBytes(input, source[..24]);
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(input));
+            byte[] invalidLength = (byte[])source.Clone();
+            invalidLength[16] = 0xff; invalidLength[17] = 0xff;
+            invalidLength[18] = 0xff; invalidLength[19] = 0x7f;
+            File.WriteAllBytes(input, invalidLength);
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(input));
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
+    // 檢查 VP8 起始碼、VP8L 版本與 VP8X 畫布上限，不把錯誤檔頭當成有效尺寸。
+    [TestMethod]
+    [DataRow("colors-lossy.webp", 23, 0)]
+    [DataRow("colors.webp", 24, 0x20)]
+    public void WebpHeaderRejectsInvalidBitstreamHeader(string fixture, int index, int value) {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", fixture));
+            bytes[index] = (byte)value;
+            string input = Path.Combine(temp, "invalid.webp");
+            File.WriteAllBytes(input, bytes);
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(input));
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
+
+    [TestMethod]
+    public void WebpHeaderRejectsOversizedCanvas() {
+        string temp = Path.Combine(Path.GetTempPath(), "TiefseeTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "animation.webp"));
+            bytes.AsSpan(24, 6).Fill(0xff);
+            string input = Path.Combine(temp, "oversized.webp");
+            File.WriteAllBytes(input, bytes);
+            Assert.IsNull(ImageHeaderReader.GetWebpHeaderSize(input));
+        }
+        finally {
+            Directory.Delete(temp, true);
+        }
+    }
 
     // 驗證各格式透過產品初始化後，主要色塊的位置與顏色正確，且原檔可刪除。
     [TestMethod]

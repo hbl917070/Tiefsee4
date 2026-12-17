@@ -29,4 +29,16 @@ describe("圖片格式：實際素材的動畫辨識", () => {
         const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0").toUpperCase()).join(" ");
         expect(Lib.getFileType({ Path: "image.mpo", FullPath: "image.mpo", HexValue: hex })).toBe("jpg");
     });
+
+    // 依檔頭辨識 ICO，讓副檔名錯誤的圖片仍能選擇 ICO 處理流程。
+    it.each(["image.ico", "image.png", "image.unknown"])("辨識 ICO 檔頭：%s", name => {
+        const bytes = readFileSync(new URL("colors.ico", fixtureDir)).subarray(0, 2000);
+        const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+        expect(Lib.getFileType({ Path: name, FullPath: name, HexValue: hex })).toBe("ico");
+    });
+
+    // 游標檔的 type 為 2，不能只依前兩個零位元組判定成 ICO。
+    it("不將 CUR 檔頭辨識成 ICO", () => {
+        expect(Lib.getFileType({ Path: "image.cur", FullPath: "image.cur", HexValue: "00 00 02 00 01 00 " })).toBe("cur");
+    });
 });

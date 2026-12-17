@@ -30,6 +30,8 @@ public sealed class ImageProcessingService {
     private const long VipsStreamThresholdBytes = 256L * 1024 * 1024;
     private const string VipsTileAlgorithmVersion = "source-region-v6-jpg100";
     internal const string RawPreviewCacheVersion = "raw-preview-v2";
+    internal const string ExtractPngCacheVersion = "extract-png-v2";
+    internal const string IcoPreviewCacheVersion = "ico_v2";
     private const int ShellThumbnailMaxConcurrency = 4;
     private static readonly SemaphoreSlim ShellThumbnailLimiter = new(
         ShellThumbnailMaxConcurrency,
@@ -40,7 +42,7 @@ public sealed class ImageProcessingService {
 
     private readonly string _tempDirImgProcessed;
     private readonly string _tempDirImgZoom;
-    private readonly Dictionary<string, int[]> _imgSizeCache = new();
+    private readonly Dictionary<string, (int[] Size, int Orientation)> _imgSizeCache = new();
     private readonly Dictionary<string, int> _imgExifOrientationCache = new();
     private readonly List<CachedVipsImage> _vipsCache = new();
     private readonly ConcurrentDictionary<string, Lazy<byte[]>> _vipsTileInFlight = new();
@@ -455,7 +457,7 @@ public sealed class ImageProcessingService {
                 int endIndex = FindStrIndexOf(fs, endHex);
                 if (startIndex >= endIndex) { return null; }
 
-                int size = endIndex - startIndex;
+                int size = endIndex + endHex.Length - startIndex;
                 byte[] fileData = File.ReadAllBytes(filePath);
                 byte[] outputData = new byte[size];
                 Array.Copy(fileData, startIndex, outputData, 0, size);
@@ -842,7 +844,7 @@ public sealed class ImageProcessingService {
     }
 
     /// <summary>
-    /// 使用 wpf 來取得圖片 size
+    /// 讀取圖片尺寸；ICO 需解碼影格以確認它可供顯示。
     /// </summary>
     /// <param name="path"></param>
     /// <param name="autoOrientation"> 如果圖片有旋轉90°或270°，就長寬對調 </param>
@@ -853,39 +855,47 @@ public sealed class ImageProcessingService {
 
         // 先檢查 cache 裡面有沒有
         lock (_imgSizeCache) {
-            if (_imgSizeCache.TryGetValue(cacheKey, out int[] cachedSize)) {
-                return GetOrientedSize(cachedSize, autoOrientation, GetImgExifOrientation(path));
+            if (_imgSizeCache.TryGetValue(cacheKey, out var cached)) {
+                return GetOrientedSize(cached.Size, autoOrientation, cached.Orientation);
             }
         }
 
-        int w = 0;
-        int h = 0;
-        PathToBitmapSource(path, (BitmapSource img) => {
-            w = img.PixelWidth;
-            h = img.PixelHeight;
-        });
-
-        int[] ret = new int[] { w, h };
+        int[] ret = ImageHeaderReader.ReadSize(path, out int orientation);
         lock (_imgSizeCache) {
-            _imgSizeCache[cacheKey] = ret;
+            _imgSizeCache[cacheKey] = (ret, orientation);
         }
 
-        return GetOrientedSize(ret, autoOrientation, GetImgExifOrientation(path));
+        return GetOrientedSize(ret, autoOrientation, orientation);
     }
 
     private static int[] GetOrientedSize(int[] size, bool autoOrientation, int orientation) =>
         autoOrientation && orientation >= 5 && orientation <= 8
             ? new[] { size[1], size[0] }
-            : size;
+            : new[] { size[0], size[1] };
 
     private int GetImgExifOrientation(string path) {
         FileInfo fileInfo = new(path);
         string cacheKey = GetFileVersionCacheKey(path, fileInfo);
+        lock (_imgSizeCache) {
+            if (_imgSizeCache.TryGetValue(cacheKey, out var cached))
+                return cached.Orientation;
+        }
         lock (_imgExifOrientationCache) {
             if (_imgExifOrientationCache.TryGetValue(cacheKey, out int orientation)) return orientation;
         }
 
         string fileType = FileTypeHelper.GetFileType(path);
+        if (fileType is "tif" or "tiff") {
+            try {
+                _ = GetImgSize(path, false);
+                lock (_imgSizeCache) {
+                    if (_imgSizeCache.TryGetValue(cacheKey, out var tiff))
+                        return tiff.Orientation;
+                }
+            }
+            catch (InvalidDataException) { }
+            catch (NotSupportedException) { }
+        }
         bool usesContainerExif = fileType is "png" or "apng" or "webp" or "webps" or "tif" or "tiff";
         int? fileOrientation = usesContainerExif ? ReadExifOrientationFromFile(path, fileType) : null;
         int result = fileOrientation ?? 1;
@@ -963,6 +973,11 @@ public sealed class ImageProcessingService {
     public ImageInitInfo GetImgInitInfo(string path, string type, string vipsType, bool useRegionalTiles = false) {
 
         ImageInitInfo imgInfo = new();
+
+        if (type == "ico") {
+            string preview = GetIcoPreviewPath(path);
+            return GetImgInitInfo(preview, "vips", "ico", useRegionalTiles);
+        }
 
         using VipsImageLease sourceLease = type == "tif" || type == "tiff" ? AcquireNetVips(path, "tif") : null;
         NetVips.Image sourceImage = sourceLease?.Image;
@@ -1163,6 +1178,22 @@ public sealed class ImageProcessingService {
         return imgInfo;
     }
 
+    private string GetIcoPreviewPath(string path) {
+        // 影格選擇規則改變後，不可沿用舊規則產生的預覽。
+        string preview = PathToImgProcessed(path, IcoPreviewCacheVersion, "png");
+        if (File.Exists(preview)) return preview;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var image = IcoImageHelper.Read(stream);
+        string temporary = preview + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            File.WriteAllBytes(temporary, image.Png);
+            File.Move(temporary, preview, overwrite: true);
+        } finally {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        return preview;
+    }
+
     /// <summary>
     /// 縮放圖片，並且存入暫存資料夾 (只支援 jpg、png、tif、webp)
     /// </summary>
@@ -1170,8 +1201,8 @@ public sealed class ImageProcessingService {
 
         int sourceOrientation = GetImgExifOrientation(path);
         string orientationSuffix = sourceOrientation == 1 ? "" : $"_o{sourceOrientation}";
-        string rawVersion = vipsType == "rawThumbnail" ? "_" + RawPreviewCacheVersion : "";
-        string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{orientationSuffix}_{scale}_jpg100_v1{rawVersion}.jpg"; // 暫存檔案名稱
+        string previewVersion = vipsType == "rawThumbnail" ? "_" + RawPreviewCacheVersion : vipsType == "ico" ? "_" + IcoPreviewCacheVersion : "";
+        string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{orientationSuffix}_{scale}_jpg100_v1{previewVersion}.jpg"; // 暫存檔案名稱
         string filePath = Path.Combine(_tempDirImgZoom, hashName); // 暫存檔案的路徑
 
         // 如果檔案已經存在，就直接回傳
@@ -1217,6 +1248,7 @@ public sealed class ImageProcessingService {
 
         string decoder = $"{vipsType}\n{fileType}";
         if (vipsType == "rawThumbnail") { decoder += "\n" + RawPreviewCacheVersion; }
+        if (vipsType == "ico") { decoder += "\n" + IcoPreviewCacheVersion; }
         string decoderKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(decoder)));
         FileInfo sourceInfo = new(path);
         string sourceVersion = $"{sourceInfo.Length}_{sourceInfo.LastWriteTimeUtc.Ticks}";
@@ -1274,6 +1306,7 @@ public sealed class ImageProcessingService {
     }
 
     private string GetVipsInputPath(string path, string vipsType) {
+        if (vipsType == "ico") return GetIcoPreviewPath(path);
         // 初始化大圖預覽時 path 也可能已是轉檔後的 PNG，不可再送入 hdrfix。
         if (vipsType == "hdrfix" && !path.EndsWith("_hdrfix_v2.png", StringComparison.OrdinalIgnoreCase)) {
             return Jxr_PathToPath(path);
@@ -1528,6 +1561,7 @@ public sealed class ImageProcessingService {
         string cacheVersion = ext.Equals("jpg", StringComparison.OrdinalIgnoreCase) ? "_jpg100_v1" : "";
         // 避免舊版把不完整的 RAW JPEG 預覽存入的快取繼續被重用。
         if (vipsType == "rawThumbnail" || vipsType == "rawThumbnail_autorot") { cacheVersion += "_" + RawPreviewCacheVersion; }
+        if (vipsType == "extractPng" || vipsType == "extractPng_autorot") { cacheVersion += "_" + ExtractPngCacheVersion; }
         string hashName = $"{FileTypeHelper.FileToHash(path)}_{vipsType}{cacheVersion}.{ext}"; // 暫存檔案名稱
         string filePath = Path.Combine(_tempDirImgProcessed, hashName); // 暫存檔案的路徑
         if (Directory.Exists(_tempDirImgProcessed) == false) {

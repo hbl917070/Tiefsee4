@@ -5,14 +5,21 @@ using System.Text.Json;
 namespace Tiefsee;
 
 public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
+    // 來源預覽規則更新時，讓初始化與縮放的 HTTP 快取一起失效。
+    private const string VipsHttpCacheVersion = "vips-http-v1-" + 
+        ImageProcessingService.RawPreviewCacheVersion + "-" + 
+        ImageProcessingService.IcoPreviewCacheVersion + "-" + 
+        ImageProcessingService.ExtractPngCacheVersion;
 
     private readonly ImageProcessingService _imageProcessingService;
 
     /// <summary>
     /// 建立圖片相關的 HTTP endpoints
     /// </summary>
-    public ImageHttpEndpoints(WebServer webServer) : base(webServer) {
-        _imageProcessingService = Program.services.ImageProcessing;
+    public ImageHttpEndpoints(WebServer webServer) : this(webServer, Program.services.ImageProcessing) { }
+
+    internal ImageHttpEndpoints(WebServer webServer, ImageProcessingService imageProcessingService) : base(webServer) {
+        _imageProcessingService = imageProcessingService;
     }
 
     /// <summary>
@@ -35,7 +42,7 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
     /// <summary>
     /// 取得圖片的 size，然後把檔案處理成 vips 可以載入的格式，寫入到暫存資料夾
     /// </summary>
-    private async Task ImgVipsInit(RequestData d) {
+    internal async Task ImgVipsInit(RequestData d) {
         string path = Uri.UnescapeDataString(d.args["path"]);
         string[] arType = d.args["type"].Split(',');
         bool useRegionalTiles = d.args.TryGetValue("tileMode", out string tileMode) && tileMode == "webgl";
@@ -45,7 +52,7 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
             return;
         }
 
-        if (HeadersAdd304(d, path, arType.Contains("rawThumbnail") ? ImageProcessingService.RawPreviewCacheVersion : null)) { return; }
+        if (HeadersAdd304(d, path, VipsHttpCacheVersion)) { return; }
 
         ImageInitInfo imgInfo = new();
         // 依序嘗試不同解碼方式，找到第一個可成功取得尺寸的結果
@@ -69,14 +76,14 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
     /// <summary>
     /// 使用 vips 縮放圖片 (必須前使用 ImgVipsInit 處理)
     /// </summary>
-    private async Task ImgVipsResize(RequestData d) {
+    internal async Task ImgVipsResize(RequestData d) {
         string path = Uri.UnescapeDataString(d.args["path"]);
         double scale = Double.Parse(d.args["scale"], CultureInfo.InvariantCulture);
         string fileType = d.args["fileType"];
         string vipsType = d.args["vipsType"];
 
         if (await CheckFileExist(d, path) == false) { return; }
-        if (HeadersAdd304(d, path, vipsType == "rawThumbnail" ? ImageProcessingService.RawPreviewCacheVersion : null)) { return; }
+        if (HeadersAdd304(d, path, VipsHttpCacheVersion)) { return; }
 
         string imgPath = null;
         // vips 轉檔可能較久，加入超時機制避免無限等待
@@ -223,7 +230,7 @@ public sealed class ImageHttpEndpoints : HttpEndpointModuleBase {
         string path = Uri.UnescapeDataString(d.args["path"]);
 
         if (await CheckFileExist(d, path) == false) { return; }
-        if (HeadersAdd304(d, path)) { return; }
+        if (HeadersAdd304(d, path, ImageProcessingService.ExtractPngCacheVersion)) { return; }
 
         using var stream = _imageProcessingService.ExtractPngToStream(path);
         await WriteStream(d, stream);

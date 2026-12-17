@@ -234,6 +234,9 @@ export class Lib {
         if (hex.indexOf("47 49 46 38") === 0) { // GIF8
             return "gif";
         }
+        if (hex.startsWith("00 00 01 00 ")) { // ICO
+            return "ico";
+        }
         if (hex.indexOf("89 50 4E 47 0D 0A 1A 0A") === 0) {
             if (hex.indexOf("08 61 63 54") > 10) { // acTL
                 return "apng";

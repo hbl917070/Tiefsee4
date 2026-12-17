@@ -544,7 +544,7 @@ export class Config {
                 { ext: "apng", type: "web" },
                 { ext: "gif", type: "web" },
                 { ext: "svg", type: "web" },
-                { ext: "ico", type: "web" },
+                { ext: "ico", type: "vips", vipsType: "ico" },
 
                 // 優先使用 vips 處理圖片，失敗則直接在瀏覽器用 canvase 處理成 base64
                 { ext: "avif", type: "vips", vipsType: "avif", vipsType2: "base64" },
