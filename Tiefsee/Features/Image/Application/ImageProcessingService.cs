@@ -15,7 +15,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Windows.Media.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
 
@@ -205,33 +204,10 @@ public sealed class ImageProcessingService {
     }
 
     /// <summary>
-    ///
+    /// 透過 WIC 將圖片解碼並轉成 BMP 串流
     /// </summary>
-    public void PathToBitmapSource(string path, Action<BitmapSource> func) {
-        using (var sr = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
-            BitmapDecoder bd = BitmapDecoder.Create(sr, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            func(bd.Frames[0]);
-        }
-    }
-
-    /// <summary>
-    ///
-    /// </summary>
-    public BitmapSource StreamToBitmapSource(MemoryStream ms) {
-        BitmapDecoder bd = BitmapDecoder.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-        return bd.Frames[0];
-    }
-
-    /// <summary>
-    ///
-    /// </summary>
-    public Stream BitmapSourceToStream(BitmapSource bs) {
-        BitmapEncoder encoder = new BmpBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bs));
-        Stream stream = new MemoryStream();
-        encoder.Save(stream);
-        stream.Position = 0;
-        return stream;
+    public Stream Wpf_PathToStream(string path) {
+        return WicImageHelper.PathToBmpStream(path);
     }
 
     /// <summary>
@@ -327,17 +303,6 @@ public sealed class ImageProcessingService {
     }
 
     /// <summary>
-    ///
-    /// </summary>
-    public Stream Wpf_PathToStream(string path) {
-        Stream stream = null;
-        PathToBitmapSource(path, (BitmapSource bs) => {
-            stream = BitmapSourceToStream(bs);
-        });
-        return stream;
-    }
-
-    /// <summary>
     /// 檢查圖片的 ICC Profile 是否為 CMYK
     /// </summary>
     public bool IsCMYK(string path) {
@@ -353,27 +318,6 @@ public sealed class ImageProcessingService {
             }
         }
         return false;
-    }
-
-    /// <summary>
-    /// BitmapSource 轉 Bitmap
-    /// </summary>
-    public Bitmap BitmapSourceToBitmap(BitmapSource source) {
-        Bitmap bmp = new Bitmap(
-            source.PixelWidth,
-            source.PixelHeight,
-            System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        BitmapData data = bmp.LockBits(
-            new Rectangle(System.Drawing.Point.Empty, bmp.Size),
-            ImageLockMode.WriteOnly,
-            System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        source.CopyPixels(
-            System.Windows.Int32Rect.Empty,
-            data.Scan0,
-            data.Height * data.Stride,
-            data.Stride);
-        bmp.UnlockBits(data);
-        return bmp;
     }
 
     /// <summary>
@@ -900,16 +844,14 @@ public sealed class ImageProcessingService {
         int? fileOrientation = usesContainerExif ? ReadExifOrientationFromFile(path, fileType) : null;
         int result = fileOrientation ?? 1;
 
-        // JPEG 沿用快速 WPF 查詢；容器 metadata 未讀到方向時，只讓 WPF 補讀已知支援的格式。
+        // JPEG 沿用快速 WIC 查詢；容器 metadata 未讀到方向時，只讓 WIC 補讀已知支援的格式。
         if (!fileOrientation.HasValue && SupportsWpfMetadata(fileType)) {
             try {
-                PathToBitmapSource(path, img => {
-                    int wpfOrientation = GetExifOrientation(img.Metadata as BitmapMetadata);
-                    if (wpfOrientation != 1) result = wpfOrientation;
-                });
+                int wicOrientation = WicImageHelper.GetExifOrientation(path);
+                if (wicOrientation != 1) result = wicOrientation;
             }
             catch {
-                // 部分 VIPS 支援的格式無法由 WPF 解碼；方向預設為未旋轉。
+                // 部分 VIPS 支援的格式無法由 WIC 解碼；方向預設為未旋轉。
             }
         }
 
@@ -952,20 +894,6 @@ public sealed class ImageProcessingService {
 
     private static string GetFileVersionCacheKey(string path, FileInfo fileInfo) =>
         $"{FileTypeHelper.FileToHash(path)}_{fileInfo.Length}_{fileInfo.LastWriteTimeUtc.Ticks}";
-
-    private static int GetExifOrientation(BitmapMetadata metadata) {
-        if (metadata == null) return 1;
-        try {
-            object value = metadata.GetQuery("/app1/ifd/exif:{uint=274}");
-            return value != null && int.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int orientation)
-                && orientation >= 1 && orientation <= 8
-                ? orientation
-                : 1;
-        }
-        catch {
-            return 1;
-        }
-    }
 
     /// <summary>
     /// 取得圖片的 size，然後把檔案處理成 vips 可以載入的格式，寫入到暫存資料夾
@@ -1075,13 +1003,11 @@ public sealed class ImageProcessingService {
         }
 
         if (type == "wpf") {
-            PathToBitmapSource(path, (BitmapSource bi) => {
-                using (Bitmap bmp = BitmapSourceToBitmap(bi)) {
-                    using (NetVips.Image vImg = bmp.ToVips()) {
-                        VipsSave(vImg, path100, "auto");
-                    }
+            using (Bitmap bmp = WicImageHelper.PathToBitmap(path)) {
+                using (NetVips.Image vImg = bmp.ToVips()) {
+                    VipsSave(vImg, path100, "auto");
                 }
-            });
+            }
             return GetImgInitInfo(path100, "vips", vipsType, useRegionalTiles);
         }
 

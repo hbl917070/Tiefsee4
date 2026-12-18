@@ -10,7 +10,7 @@ internal static class ImageHeaderReader {
     private const int PngLargeChunkThreshold = 16 * 1024;
     internal static int[] ReadSize(string path, out int orientation) {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        int[] size = ReadSize(stream, out string format, out orientation, out bool pngHasExif);
+        int[] size = ReadSize(stream, path, out string format, out orientation, out bool pngHasExif);
         try {
             if (format == "png" ? pngHasExif : (format == "webp" || format == "jpg") && HasExif(stream, format)) {
                 stream.Position = 0;
@@ -26,7 +26,7 @@ internal static class ImageHeaderReader {
         return size;
     }
 
-    private static int[] ReadSize(Stream stream, out string format, out int orientation, out bool pngHasExif) {
+    private static int[] ReadSize(Stream stream, string path, out string format, out int orientation, out bool pngHasExif) {
         format = "";
         orientation = 1;
         pngHasExif = false;
@@ -76,7 +76,7 @@ internal static class ImageHeaderReader {
         if (data[0] == 0xff && data[1] == 0xd8) {
             format = "jpg";
             stream.Position = 2;
-            return ReadJpegSize(stream);
+            return ReadJpegSize(stream, path);
         }
         if (count >= 8 && (data[..4].SequenceEqual("II\x2a\0"u8) || data[..4].SequenceEqual("MM\0\x2a"u8) ||
             data[..4].SequenceEqual("II\x2b\0"u8) || data[..4].SequenceEqual("MM\0\x2b"u8))) {
@@ -292,7 +292,22 @@ internal static class ImageHeaderReader {
     private static ulong ReadUInt64(ReadOnlySpan<byte> bytes, bool little) => little
         ? BinaryPrimitives.ReadUInt64LittleEndian(bytes) : BinaryPrimitives.ReadUInt64BigEndian(bytes);
 
-    private static int[] ReadJpegSize(Stream stream) {
+    private static int[] ReadJpegSize(Stream stream, string path) {
+        try {
+            return ReadJpegHeaderSize(stream);
+        }
+        catch (InvalidDataException) {
+            // 部分 JPEG 的 metadata 長度有誤，但 Windows 解碼器仍能找到有效影格。
+            try {
+                return WicImageHelper.ReadSize(path);
+            }
+            catch (System.Runtime.InteropServices.COMException ex) {
+                throw new InvalidDataException("Invalid JPEG header.", ex);
+            }
+        }
+    }
+
+    private static int[] ReadJpegHeaderSize(Stream stream) {
         Span<byte> segment = stackalloc byte[5];
         while (true) {
             if (stream.ReadByte() != 0xff) throw new InvalidDataException("Invalid JPEG marker.");
