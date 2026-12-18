@@ -11,7 +11,6 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<PlatformTarget>x64</PlatformTarget>
 		<Platforms>x64</Platforms>
-		<UseWPF>True</UseWPF>
 		<StartupObject Condition="'$(RuntimeIdentifier)' == ''">Tiefsee.Program</StartupObject>
 		<!-- MSIX 由 native host 載入 managed assembly，仍需要 runtimeconfig 提供 hostfxr 設定。 -->
 		<GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
