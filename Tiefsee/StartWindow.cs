@@ -15,8 +15,6 @@ public class StartWindow : Form {
     /// <summary> 接收 Native host 啟動命令的 Pipe server </summary>
     private InstancePipeServer instancePipeServer;
     private Form hideIconConfirmForm;
-    private System.Windows.Shell.JumpList jumpList;
-    private System.Windows.Shell.JumpTask closeAllWindowsJumpTask;
 
     public StartWindow() {
 
@@ -291,27 +289,12 @@ public class StartWindow : Form {
     /// 
     /// </summary>
     public void InitJumpTask() {
-        jumpList = new System.Windows.Shell.JumpList {
-            ShowRecentCategory = false,
-            ShowFrequentCategory = false
-        };
-
-        if (Program.startType != StartMode.SingleInstance && Program.startType != StartMode.SingleInstanceResident) {
-            closeAllWindowsJumpTask = new System.Windows.Shell.JumpTask {
-                Title = "Close All Tiefsee Windows",
-                Arguments = "closeAll",
-                ApplicationPath = Environment.ProcessPath,
-                IconResourcePath = Path.Combine(Program.runtimeContext.BaseDirectory, "Assets", "close-all-windows.ico"),
-                IconResourceIndex = 0,
-                WorkingDirectory = Program.runtimeContext.BaseDirectory
-            };
-            jumpList.JumpItems.Add(closeAllWindowsJumpTask);
-        }
-
-        var wpfApplication = System.Windows.Application.Current ?? new System.Windows.Application {
-            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
-        };
-        System.Windows.Shell.JumpList.SetJumpList(wpfApplication, jumpList);
+        bool includeCloseAllTask = Program.startType != StartMode.SingleInstance && Program.startType != StartMode.SingleInstanceResident;
+        JumpListService.ApplyCloseAllTask(
+            includeCloseAllTask,
+            Environment.ProcessPath,
+            Program.runtimeContext.BaseDirectory,
+            Path.Combine(Program.runtimeContext.BaseDirectory, "Assets", "close-all-windows.ico"));
     }
 
     /// <summary>
