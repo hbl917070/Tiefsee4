@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Windows.Input;
 
 namespace Tiefsee;
 
@@ -64,7 +63,7 @@ public class SystemWebViewBridge {
     /// </summary>
     public string GetDownKey() {
         var obj = new {
-            isKeyboardSpace = Keyboard.IsKeyDown(Key.Space), // 按著空白鍵
+            isKeyboardSpace = KeyboardState.IsKeyDown(Keys.Space), // 按著空白鍵
             isMouseMiddle = Control.MouseButtons == MouseButtons.Middle, // 按著滑鼠滾輪
         };
         return JsonSerializer.Serialize(obj);

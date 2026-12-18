@@ -1,5 +1,4 @@
 using System.IO;
-using System.Windows.Input;
 
 namespace Tiefsee;
 
@@ -78,12 +77,10 @@ public class StartWindow : Form {
 
         AppScheduler.LoopRun(50, () => {
 
-            bool isKeyboardSpace = Keyboard.IsKeyDown(Key.Space); // 按著空白鍵
+            bool isKeyboardSpace = KeyboardState.IsKeyDown(Keys.Space); // 按著空白鍵
 
             // 避免與切換輸入法的快速鍵衝突
-            if (isDown == false && (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl) ||
-                Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) ||
-                Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt))) {
+            if (isDown == false && KeyboardState.IsModifierKeyDown()) {
                 isKeyboardSpace = false;
             }
 
@@ -102,7 +99,7 @@ public class StartWindow : Form {
                     if (selectedItem == "") { return; }
 
                     // 再次檢查是否按著空白鍵或滑鼠中鍵
-                    isKeyboardSpace = Keyboard.IsKeyDown(Key.Space); // 按著空白鍵
+                    isKeyboardSpace = KeyboardState.IsKeyDown(Keys.Space); // 按著空白鍵
                     isMouseMiddle = System.Windows.Forms.Control.MouseButtons == System.Windows.Forms.MouseButtons.Middle; // 按著滑鼠滾輪
                     if (isMouseMiddle == false && isKeyboardSpace == false) { return; }
 
