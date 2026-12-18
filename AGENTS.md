@@ -20,5 +20,5 @@
 - 有明確需求的效能量測可擴充專案內 dispatcher，使用用途固定、可審查的量測程式，包括讀取 API 與建立離畫面 Canvas／WebGL；不可提供任意程式碼執行介面或影響使用者資料。記錄測試範圍、快取和限制，勿將微基準視為真實 UI 操作或完整顯示時間。
 - 只有視覺渲染結果需要 screenshot 確認。原生對話框和外部瀏覽器不屬於 WebView MCP 範圍。
 - Debug 測試 CDP 綁定 localhost 且使用隔離資料目錄；Release 和一般啟動不得啟用。不得停用 WebView2 安全沙箱。
-- 若 Codex 沙箱內啟動 Debug Tiefsee 未建立 `DevToolsActivePort`／localhost CDP，依 `Docs/zh-TW/ai-automated-testing.md` 以 `sandbox_permissions: "require_escalated"` 啟動 app 與執行 `CdpTest.mjs call`；只升權 CLI 不會修復已在沙箱內啟動的 app。此為 Codex 執行權限，不需重啟 Codex 或以 Windows 系統管理員執行。
+- 若在 AI 沙箱內啟動 Debug Tiefsee 失敗（例如 `KnownFolders`／Windows SDK 出現 `E_ACCESSDENIED`）或未建立 `DevToolsActivePort`／localhost CDP，依 `Docs/zh-TW/ai-automated-testing.md` 以沙箱外／提權模式（如 Codex 的 `sandbox_permissions: "require_escalated"`、Antigravity 的 `BypassSandbox: true`）啟動 app 與執行 `CdpTest.mjs call`；只升權 CLI 不會修復已在沙箱內啟動的 app。此為 AI 執行環境權限，不需重啟 AI 工具或以 Windows 系統管理員執行。若該環境會在單次命令結束時清理子程序，請在同一個命令工作階段內串接啟動與 `CdpTest.mjs call` 操作。
 - 測試流程、MCP 設定、工具清單和最低驗收均以 `Docs/zh-TW/ai-automated-testing.md` 為準，不另建臨時 CDP 腳本或平行測試方案。

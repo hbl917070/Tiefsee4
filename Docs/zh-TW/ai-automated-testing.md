@@ -102,15 +102,16 @@ node .\Tests\WebView2TestAutomation\CdpTest.mjs call tiefsee_click '{"windowId":
 
 若已載入的 MCP `tiefsee_inspect` 回覆缺少目前工作樹 dispatcher 支援的 `focused`、`ariaDisabled`、`ariaLabelledBy`、`ariaSelected`、`ariaExpanded`、`ariaControls` 或文字選取欄位，對該次唯讀檢查改用 `node .\Tests\WebView2TestAutomation\CdpTest.mjs call tiefsee_inspect '<jsonArgs>'`。不需重啟 Codex、MCP server 或 Debug Tiefsee。
 
-### Codex 沙箱下的 Debug 啟動方式
+### AI 沙箱環境下的 Debug 啟動與程序生命週期
 
-已驗證的失敗情形：在 Codex 沙箱內啟動 Debug Tiefsee 時，WebView2 可能無法建立 `DevToolsActivePort`／localhost CDP listener；只把 `CdpTest.mjs` 用沙箱外權限執行，不能修復已在沙箱內啟動的 Tiefsee。Debug Tiefsee 與直接 CLI 控制呼叫都要在允許 localhost CDP 的執行環境執行。這是 Codex 執行沙箱權限，不是要求以 Windows 系統管理員執行，也不需要重啟 Codex。
+已驗證的失敗情形：在受限的 AI 沙箱內啟動 Debug Tiefsee 時，可能發生存取被拒（例如 `KnownFolders.GetPath` 擲出 `E_ACCESSDENIED` 或 `Access to ...Microsoft SDKs is denied`），或 WebView2 無法建立 `DevToolsActivePort`／localhost CDP listener；只把 `CdpTest.mjs` 用沙箱外權限執行，不能修復已在沙箱內啟動的 Tiefsee。Debug Tiefsee 與直接 CLI 控制呼叫都要在允許 localhost CDP 與系統路徑讀取的執行環境執行。這是 AI 執行環境的沙箱權限，不是要求以 Windows 系統管理員執行，也不需要重啟 Codex 或其他 AI 客戶端。
 
-在 Codex 執行工作時，若一般沙箱啟動失敗或回報 `Access to ...Microsoft SDKs is denied`：
+在不同 AI 執行環境下，若一般沙箱啟動或連線失敗：
 
-1. 對 `dotnet build`、`Start-DebugWithCdp.ps1` 與每次 `CdpTest.mjs call ...` 使用 Codex `exec_command` 的 `sandbox_permissions: "require_escalated"` 執行。先前確認，升權啟動器會建立有效 CDP port；以同一權限執行 CLI 可列頁及操作。不要只升權 Node CLI 而保留 Tiefsee 在沙箱內。
-2. 啟動器輸出 `Debug Tiefsee is ready (PID ..., CDP port ...)` 後，立即列頁取得新 `windowId`；不要重用舊 port 或舊 windowId。
-3. MCP 缺少 `clickCount`、對多行 inline 元素回報外框中心，或有其他已確認的版本落差時，照前節對該操作用 `call` 子命令；不必重啟 Codex，也不用重啟 Debug Tiefsee。若 MCP server 需要測試 `CdpTest.mjs` 最新改動，才需重新載入該 server；CLI fallback 不受既有 server 程序影響。
+1. **以沙箱外／提權模式執行**：對 `dotnet build`（若遇 SDK 權限不足）、`Start-DebugWithCdp.ps1` 與每次 `CdpTest.mjs call ...` 使用該環境提供的沙箱外執行參數（Codex 為 `exec_command` 的 `sandbox_permissions: "require_escalated"`；Antigravity 為 `run_command` 的 `BypassSandbox: true`）。不要只升權 Node CLI 而保留 Tiefsee 在沙箱內。
+2. **注意跨命令子程序生命週期**：部分執行環境（如 Codex）在 `Start-DebugWithCdp.ps1` 返回後會保留背景 `Tiefsee` 程序；但部分環境（如 Antigravity 的 Windows `run_command`）會在單次命令結束時清理整個子程序樹，導致下一次單獨呼叫 `CdpTest.mjs` 時找不到程序並回報 `CDP did not become ready (fetch failed)`。若遇到此情況，請在**同一個命令工作階段內**串接 `Start-DebugWithCdp.ps1` 與後續 `CdpTest.mjs call` 操作（或在背景常駐 shell 內執行），並在結束前關閉測試程序。
+3. **重連與取得 `windowId`**：啟動器輸出 `Debug Tiefsee is ready (PID ..., CDP port ...)` 後，立即列頁取得新 `windowId`；不要重用舊 port 或舊 windowId。
+4. **CLI fallback**：MCP 缺少 `clickCount`、對多行 inline 元素回報外框中心，或有其他已確認的版本落差時，照前節對該操作用 `call` 子命令；不必重啟 AI 客戶端，也不用重啟 Debug Tiefsee。若 MCP server 需要測試 `CdpTest.mjs` 最新改動，才需重新載入該 server；CLI fallback 不受既有 server 程序影響。
 
 可直接使用以下命令（從 repo 根目錄執行；建置和啟動順序見下一節）：
 
