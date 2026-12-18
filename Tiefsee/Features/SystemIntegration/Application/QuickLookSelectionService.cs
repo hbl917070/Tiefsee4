@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Automation;
 
 namespace Tiefsee;
 
@@ -61,8 +60,7 @@ public static class QuickLookSelectionService {
         }
 
         try {
-            ControlType controlType = AutomationElement.FocusedElement?.Current.ControlType;
-            return controlType == ControlType.Edit || controlType == ControlType.ComboBox;
+            return UiAutomationHelper.IsFocusedElementInput();
         } catch (Exception ex) {
             Debug.WriteLine(ex);
             // Explorer 焦點狀態不確定時，略過本次預覽，避免攔截使用者輸入。
