@@ -35,11 +35,13 @@ export function getComfyui(jsonStr: string) {
     }
 
     const _retData: { nodeTitle: string, sort: number, data: { title: string, text: string, regionLayout?: AiRegionLayout }[] }[] = [];
-    const layouts = new Map<string, { output: string, prompt: string, layout: AiRegionLayout }>();
+    const _layouts = new Map<string, { output: string, prompt: string, layout: AiRegionLayout }>();
     const _arKey = Object.keys(_json);
 
     const _prompts = new Set<string>();
     const _negativePrompts = new Set<string>();
+    // 防止格式節點透過其他文字節點間接循環引用。
+    const _activeStringFormats = new Set<string>();
 
     function retPush(nodeTitle: string, data: { title: string, text: string | undefined, layoutSource?: unknown }[]) {
 
@@ -92,6 +94,7 @@ export function getComfyui(jsonStr: string) {
         while (Array.isArray(value)) {
             const key = getItemKey(value);
             const node = _json[key];
+            if (node?.class_type === "StringFormat" && value[1] !== 0) { return undefined; }
             if (!["ComfySwitchNode", "Any Switch (rgthree)", "LCBooleanSwitch", "LCAnySwitch"].includes(node?.class_type)) { return value; }
             if (value[1] !== 0 || seen.has(key)) { return undefined; }
             seen.add(key);
@@ -453,7 +456,7 @@ export function getComfyui(jsonStr: string) {
                         ...(item.palette?.length ? { colors: item.palette } : {}) };
                 }) }
             };
-            layouts.set(key, resolvedLayout);
+            _layouts.set(key, resolvedLayout);
             return output;
         }
 
@@ -469,7 +472,7 @@ export function getComfyui(jsonStr: string) {
                 return `{"id": ${JSON.stringify(`obj_${i + 1}`)}, "bbox": [${element.bbox.join(", ")}], "desc": ${JSON.stringify(desc)}}`;
             });
             const output = `${prompt.trimEnd()} [${rows.join(", ")}]`;
-            layouts.set(key, {
+            _layouts.set(key, {
                 output, prompt: prompt.trimEnd(),
                 layout: { width: source.width, height: source.height, regions: elements.map((element, i) => {
                     const [y0, x0, y1, x1] = element.sourceBbox;
@@ -482,7 +485,48 @@ export function getComfyui(jsonStr: string) {
         }
 
         // 處理需要串接字串的節點
-        if (obj.class_type === "Text Concatenate (JPS)") {
+        if (obj.class_type === "StringFormat") {
+            if (_activeStringFormats.has(key)) { return undefined; }
+            _activeStringFormats.add(key);
+            try {
+                const template = getConditioningPrompt(inputs.f_string, [...searchKeys, "value"]);
+                if (template === undefined) { return undefined; }
+                const parts: string[] = [];
+                const values = new Map<string, string>();
+                // 限制重複插值造成的展開，避免惡意 metadata 讓 UI 消耗過多記憶體。
+                const maxOutputLength = 524288;
+                let outputLength = 0;
+                const append = (part: string) => {
+                    outputLength += part.length;
+                    if (outputLength > maxOutputLength) { return false; }
+                    parts.push(part);
+                    return true;
+                };
+                for (let i = 0; i < template.length;) {
+                    const ch = template[i];
+                    if (ch !== "{" && ch !== "}") { if (!append(ch)) { return undefined; } i++; continue; }
+                    if (template[i + 1] === ch) { if (!append(ch)) { return undefined; } i += 2; continue; }
+                    if (ch === "}") { return undefined; }
+                    const end = template.indexOf("}", i + 1);
+                    if (end < 0) { return undefined; }
+                    const name = template.slice(i + 1, end);
+                    // 僅還原 ComfyUI 已知的文字插槽；Python 格式規格及屬性存取不猜測。
+                    if (!/^[a-z]$/.test(name)) { return undefined; }
+                    let value = values.get(name);
+                    if (value === undefined) {
+                        value = getConditioningPrompt(inputs[`values.${name}`], [...searchKeys, "value"]);
+                        if (value === undefined) { return undefined; }
+                        values.set(name, value);
+                    }
+                    if (!append(value)) { return undefined; }
+                    i = end + 1;
+                }
+                return parts.join("");
+            } finally {
+                _activeStringFormats.delete(key);
+            }
+        }
+        else if (obj.class_type === "Text Concatenate (JPS)") {
             return getConcatenatedPrompts("text", key, searchKeys);
         }
         else if (obj.class_type === "LCJoinStrings") {
@@ -981,7 +1025,7 @@ export function getComfyui(jsonStr: string) {
             const node = _json[key];
             if (!node?.inputs) { return undefined; }
             if (["MOSSImageLayoutPrompt", "Flux3LayoutPrompt"].includes(node.class_type) && value[1] === 0) {
-                const result = layouts.get(key);
+                const result = _layouts.get(key);
                 return result?.output === text ? result : undefined;
             }
             if (node.class_type === "CLIPTextEncode" && value[1] === 0) { value = node.inputs.text; }
