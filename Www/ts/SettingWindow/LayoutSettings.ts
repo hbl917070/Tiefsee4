@@ -204,11 +204,32 @@ export function initLargeButtonsSettings({ _config, getDom, appleSettingOfMain }
     // 初始化設定
     Lib.setRadio("[name='largeBtn']", _config.settings.layout.largeBtn);
 
+    const sizeSetting = getDom("#largeBtn-size-setting") as HTMLElement;
+    const sizeInput = getDom("#text-largeBtnSize") as HTMLInputElement;
+    const widthLabel = getDom("#largeBtn-width-label") as HTMLElement;
+    const heightLabel = getDom("#largeBtn-height-label") as HTMLElement;
+    const updateSizeVisibility = () => {
+        const mode = _config.settings.layout.largeBtn;
+        sizeSetting.hidden = mode === "none";
+        widthLabel.hidden = mode === "bottom";
+        heightLabel.hidden = mode !== "bottom";
+    };
+    updateSizeVisibility();
+    sizeInput.value = String(_config.settings.layout.largeBtnSize);
+    sizeInput.addEventListener("change", () => {
+        const value = sizeInput.valueAsNumber;
+        const size = Number.isFinite(value) ? Math.max(50, Math.min(9999, Math.floor(value))) : 60;
+        sizeInput.value = String(size);
+        _config.settings.layout.largeBtnSize = size;
+        appleSettingOfMain();
+    });
+
     // 變更時
     const domRadio = getDom("#largeBtn-group") as HTMLElement;
     domRadio.addEventListener("change", () => {
         let val = Lib.getRadio("[name='largeBtn']");
         _config.settings.layout.largeBtn = val;
+        updateSizeVisibility();
         appleSettingOfMain();
     });
 }

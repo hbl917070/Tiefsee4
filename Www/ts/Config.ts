@@ -276,6 +276,8 @@ export class Config {
 
             /** 大型切換按鈕。 [leftRight, bottom, none]  */
             largeBtn: "bottom",
+            /** 大型切換按鈕的寬度或高度 (px) */
+            largeBtnSize: 60,
 
             /** 面版順序 */
             dirPanelOrder: 0,

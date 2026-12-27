@@ -1209,11 +1209,25 @@ export const sw = {
         //大型切換按鈕
         largeBtn: {
             title: ({
-                "zh-TW": "大型選擇按鈕",
-                "zh-CN": "大型选择按钮",
-                "en": "Large Select Button",
-                "ru": "Большая кнопка выбора",
-                "ja": "大型セレクトボタン",
+                "zh-TW": "大型切換按鈕",
+                "zh-CN": "大型切换按钮",
+                "en": "Large navigation buttons",
+                "ru": "Большие кнопки навигации",
+                "ja": "大きな切り替えボタン",
+            } satisfies LocalizedText),
+            width: ({
+                "zh-TW": "按鈕寬度 (px)",
+                "zh-CN": "按钮宽度 (px)",
+                "en": "Button width (px)",
+                "ru": "Ширина кнопки (px)",
+                "ja": "ボタンの幅 (px)",
+            } satisfies LocalizedText),
+            height: ({
+                "zh-TW": "按鈕高度 (px)",
+                "zh-CN": "按钮高度 (px)",
+                "en": "Button height (px)",
+                "ru": "Высота кнопки (px)",
+                "ja": "ボタンの高さ (px)",
             } satisfies LocalizedText),
             noDisplay: ({
                 "zh-TW": "不顯示",

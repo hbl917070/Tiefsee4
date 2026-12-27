@@ -46,7 +46,7 @@
     top: 0px;
     bottom: 0px;
     left: 0px;
-    width: 60px;
+    width: min(var(--largeBtnSize, 60px), 50%);
     justify-content: start;
     align-items: center;
 }
@@ -54,7 +54,7 @@
     top: 0px;
     bottom: 0px;
     right: 0px;
-    width: 60px;
+    width: min(var(--largeBtnSize, 60px), 50%);
     justify-content: end;
     align-items: center;
 }
@@ -63,7 +63,7 @@
     top: 20px;
     bottom: 20px;
     left: 20px;
-    width: 60px;
+    width: min(var(--largeBtnSize, 60px), max(0px, 50% - 20px));
     justify-content: start;
     align-items: center;
 }
@@ -71,7 +71,7 @@
     top: 20px;
     bottom: 20px;
     right: 20px;
-    width: 60px;
+    width: min(var(--largeBtnSize, 60px), max(0px, 50% - 20px));
     justify-content: end;
     align-items: center;
 }
@@ -80,7 +80,7 @@
     bottom: 20px;
     left: 20px;
     right: 50%;
-    height: 60px;
+    height: min(var(--largeBtnSize, 60px), max(0px, 100% - 20px));
     justify-content: start;
     align-items: end;
 }
@@ -88,7 +88,7 @@
     bottom: 20px;
     left: 50%;
     right: 20px;
-    height: 60px;
+    height: min(var(--largeBtnSize, 60px), max(0px, 100% - 20px));
     justify-content: end;
     align-items: end;
 }

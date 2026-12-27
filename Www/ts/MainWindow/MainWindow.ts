@@ -1060,6 +1060,8 @@ export class MainWindow {
 
             // 大型切換按鈕
             _largeBtn.setShowType(_config.settings.layout.largeBtn);
+            const largeBtnSize = _config.settings.layout.largeBtnSize;
+            cssRoot.style.setProperty("--largeBtnSize", `${Number.isFinite(largeBtnSize) ? Math.max(50, Math.min(9999, Math.floor(largeBtnSize))) : 60}px`);
 
             // -----------
 
